@@ -35,9 +35,11 @@ type rawBlock struct {
 
 // Parser incrementally parses JSONL lines and maintains ToolUse/ToolResult pairing state.
 type Parser struct {
-	pendingTools    map[string]*ToolCall // keyed by tool_use_id
-	lastUpdatedTool *ToolCall
-	skillCount      int
+	pendingTools         map[string]*ToolCall // keyed by tool_use_id
+	lastUpdatedTool      *ToolCall
+	skillCount           int
+	interruptCount       int
+	pendingInterruptBlock *InterruptBlock
 }
 
 // NewParser creates a new Parser.
@@ -66,6 +68,13 @@ func ParseAll(r io.Reader) ([]Message, *Parser, error) {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "cctail: line %d: %v\n", lineNum, err)
 			continue
+		}
+		// Attach pending interrupt to the last emitted message.
+		if ib := p.pendingInterruptBlock; ib != nil {
+			p.pendingInterruptBlock = nil
+			if len(messages) > 0 {
+				messages[len(messages)-1].Blocks = append(messages[len(messages)-1].Blocks, *ib)
+			}
 		}
 		if !isToolResult {
 			messages = append(messages, msg)
@@ -115,12 +124,15 @@ func (p *Parser) parseLine(line []byte) (msg Message, isToolResult bool, err err
 		return msg, false, err
 	}
 	msg.Blocks = blocks
-	// "[Request interrupted by user]" is an internal Claude Code notification,
-	// not real user input — treat it as assistant-side output so it renders
-	// with the ● prefix rather than a ❯ user prompt.
+	// "[Request interrupted by user...]" is an internal Claude Code notice.
+	// Detach it from the message stream and attach it to the preceding message
+	// as an InterruptBlock (rendered with ⎿, toggleable).
 	if msg.Role == RoleUser && len(blocks) == 1 {
-		if tb, ok := blocks[0].(TextBlock); ok && tb.Text == "[Request interrupted by user]" {
-			msg.Role = RoleAssistant
+		if tb, ok := blocks[0].(TextBlock); ok && strings.HasPrefix(tb.Text, "[Request interrupted by user") {
+			id := fmt.Sprintf("interrupt-%d", p.interruptCount)
+			p.interruptCount++
+			p.pendingInterruptBlock = &InterruptBlock{ID: id, Text: tb.Text}
+			return msg, true, nil // treat like tool_result: no new message
 		}
 	}
 	return msg, allToolResults, nil
@@ -204,6 +216,7 @@ func (p *Parser) parseContent(raw json.RawMessage) ([]Block, bool, error) {
 // Returns isToolResult=true if the line should not produce a new Message entry.
 func (p *Parser) ParseLine(line []byte) (Message, bool, error) {
 	p.lastUpdatedTool = nil
+	p.pendingInterruptBlock = nil
 	return p.parseLine(line)
 }
 
@@ -211,6 +224,13 @@ func (p *Parser) ParseLine(line []byte) (Message, bool, error) {
 // call that processed a tool_result, or nil if no tool_result was processed.
 func (p *Parser) LastUpdatedTool() *ToolCall {
 	return p.lastUpdatedTool
+}
+
+// PendingInterruptBlock returns the InterruptBlock detected by the most recent
+// ParseLine call, or nil if none was found. The block should be appended to the
+// last rendered message by the caller.
+func (p *Parser) PendingInterruptBlock() *InterruptBlock {
+	return p.pendingInterruptBlock
 }
 
 // extractSkillName derives a "namespace:skill" name from the first line of a

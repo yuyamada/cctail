@@ -21,6 +21,12 @@ type ToolResultMsg struct {
 	UpdatedToolCall session.ToolCall
 }
 
+// InterruptMsg signals that the most recent message was interrupted.
+// The InterruptBlock should be appended to the last rendered message.
+type InterruptMsg struct {
+	Block session.InterruptBlock
+}
+
 // StatusMsg updates the header status label (e.g., "[polling]", "[file removed]").
 type StatusMsg struct {
 	Label string
@@ -125,6 +131,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.refreshViewport()
 
+	case InterruptMsg:
+		if len(m.messages) > 0 {
+			last := len(m.messages) - 1
+			m.messages[last].Blocks = append(m.messages[last].Blocks, msg.Block)
+		}
+		m.refreshViewport()
+
 	case StatusMsg:
 		m.statusLabel = msg.Label
 
@@ -219,6 +232,14 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 				rendered = render.SkillExpanded(b) + "\n"
 			} else {
 				rendered = render.SkillLine(b) + "\n"
+			}
+			add(rendered, b.ID)
+		case session.InterruptBlock:
+			var rendered string
+			if m.expandedTools[b.ID] {
+				rendered = render.InterruptExpanded(b) + "\n"
+			} else {
+				rendered = render.InterruptLine(b) + "\n"
 			}
 			add(rendered, b.ID)
 		}

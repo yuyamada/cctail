@@ -120,7 +120,9 @@ func run(sessionPath string) (done bool, err error) {
 			if err != nil {
 				continue
 			}
-			if isToolResult {
+			if ib := parser.PendingInterruptBlock(); ib != nil {
+				p.Send(ui.InterruptMsg{Block: *ib})
+			} else if isToolResult {
 				if tc := parser.LastUpdatedTool(); tc != nil {
 					p.Send(ui.ToolResultMsg{UpdatedToolCall: *tc})
 				}

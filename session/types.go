@@ -66,6 +66,15 @@ type SkillBlock struct {
 
 func (s SkillBlock) blockType() string { return "skill" }
 
+// InterruptBlock represents a "[Request interrupted by user]" notice,
+// attached to the message that preceded the interruption.
+type InterruptBlock struct {
+	ID   string
+	Text string // e.g. "[Request interrupted by user]"
+}
+
+func (i InterruptBlock) blockType() string { return "interrupt" }
+
 // SessionInfo describes a discovered JSONL session file.
 type SessionInfo struct {
 	Path         string
