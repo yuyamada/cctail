@@ -5,11 +5,21 @@ import (
 	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/yuyamada/cctail/render"
 	"github.com/yuyamada/cctail/session"
 	"github.com/yuyamada/cctail/ui"
 )
 
 func main() {
+	// --dump <path>: render session to stdout without TUI (for debugging)
+	if len(os.Args) == 3 && os.Args[1] == "--dump" {
+		if err := dump(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, "cctail:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	explicitPath := ""
 	if len(os.Args) > 1 {
 		explicitPath = os.Args[1]
@@ -26,6 +36,25 @@ func main() {
 		// done=false means 's' was pressed; re-run picker
 		explicitPath = ""
 	}
+}
+
+// dump parses a session file and prints rendered messages to stdout.
+func dump(sessionPath string) error {
+	f, err := os.Open(sessionPath)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", sessionPath, err)
+	}
+	defer f.Close()
+	messages, err := session.ParseAll(f)
+	if err != nil {
+		return fmt.Errorf("parse: %w", err)
+	}
+	opts := render.Options{Width: 120}
+	for _, msg := range messages {
+		fmt.Print(render.Message(msg, opts))
+		fmt.Println("---")
+	}
+	return nil
 }
 
 func run(sessionPath string) (done bool, err error) {
