@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/reflow/wrap"
 	"github.com/yuyamada/cctail/session"
 )
 
@@ -139,6 +140,9 @@ func AssistantText(text string, width int) string {
 		innerWidth = width - 2
 	}
 	rendered := RenderMarkdown(text, innerWidth)
+	if innerWidth > 0 {
+		rendered = wrap.String(rendered, innerWidth)
+	}
 	lines := strings.Split(rendered, "\n")
 	var sb strings.Builder
 	for i, line := range lines {
