@@ -19,7 +19,6 @@ type Options struct {
 var (
 	styleUserHeader      = lipgloss.NewStyle().Foreground(lipgloss.Color("4")).Bold(true)
 	styleAssistantHeader = lipgloss.NewStyle().Foreground(lipgloss.Color("5")).Bold(true)
-	styleBullet          = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 )
 
 // Message renders a single Message to a string ready for the viewport.
@@ -42,7 +41,7 @@ func Message(msg session.Message, opts Options) string {
 				firstLine := strings.SplitN(b.Text, "\n", 2)[0]
 				sb.WriteString(firstLine + "\n")
 			case session.ToolCall:
-				sb.WriteString(styleBullet.Render(fmt.Sprintf("• %s", b.Name)) + "\n")
+				sb.WriteString(ToolLine(b, opts.Width) + "\n")
 			}
 		}
 		return sb.String()

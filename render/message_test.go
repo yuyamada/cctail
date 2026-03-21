@@ -44,8 +44,8 @@ func TestMessageMinimalMode(t *testing.T) {
 		tc,
 	)
 	out := render.Message(msg, render.Options{Width: 30, Minimal: true})
-	if !strings.Contains(out, "• Bash") {
-		t.Errorf("minimal mode should render tool as bullet: %s", out)
+	if !strings.Contains(out, "Bash") {
+		t.Errorf("minimal mode should render tool: %s", out)
 	}
 	// Text should be truncated to first line only.
 	lines := strings.Split(strings.TrimSpace(out), "\n")
