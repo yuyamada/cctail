@@ -15,12 +15,13 @@ import (
 // Watcher tails a JSONL file and emits new lines on the Lines() channel.
 // Status events (e.g., "file removed", "polling") are sent on the Status() channel.
 type Watcher struct {
-	path      string
-	lines     chan []byte
-	status    chan string
-	done      chan struct{}
-	closeOnce sync.Once
-	polling   atomic.Bool
+	path              string
+	lines             chan []byte
+	status            chan string
+	done              chan struct{}
+	closeOnce         sync.Once
+	closeChannelsOnce sync.Once
+	polling           atomic.Bool
 }
 
 // NewWatcher opens path, seeks to the end, and starts watching for new lines.
@@ -75,8 +76,21 @@ func (w *Watcher) Close() {
 // IsPolling reports whether the watcher is in polling mode.
 func (w *Watcher) IsPolling() bool { return w.polling.Load() }
 
+func (w *Watcher) closeOutputChannels() {
+	w.closeChannelsOnce.Do(func() {
+		close(w.lines)
+		close(w.status)
+	})
+}
+
 func (w *Watcher) fsnotifyLoop(fsw *fsnotify.Watcher, startOffset int64) {
 	defer fsw.Close()
+	spawned := false
+	defer func() {
+		if !spawned {
+			w.closeOutputChannels()
+		}
+	}()
 	offset := startOffset
 	for {
 		select {
@@ -98,6 +112,7 @@ func (w *Watcher) fsnotifyLoop(fsw *fsnotify.Watcher, startOffset int64) {
 			}
 		case <-fsw.Errors:
 			w.polling.Store(true)
+			spawned = true
 			go w.pollLoop(offset)
 			return
 		}
@@ -105,6 +120,7 @@ func (w *Watcher) fsnotifyLoop(fsw *fsnotify.Watcher, startOffset int64) {
 }
 
 func (w *Watcher) pollLoop(startOffset int64) {
+	defer w.closeOutputChannels()
 	offset := startOffset
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
