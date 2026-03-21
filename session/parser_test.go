@@ -112,17 +112,34 @@ func TestParseTimestamp(t *testing.T) {
 	}
 }
 
-func TestExportParseLine(t *testing.T) {
+func TestParseLine(t *testing.T) {
 	p := session.NewParser()
 	line := []byte(`{"type":"user","uuid":"u1","timestamp":"2024-01-01T12:00:00Z","message":{"role":"user","content":"hello"}}`)
-	msg, isToolResult, err := p.ExportParseLine(line)
+	msg, isToolResult, err := p.ParseLine(line)
 	if err != nil {
-		t.Fatalf("ExportParseLine error: %v", err)
+		t.Fatalf("ParseLine error: %v", err)
 	}
 	if isToolResult {
 		t.Error("user text message should not be isToolResult")
 	}
 	if msg.Role != session.RoleUser {
 		t.Errorf("role: want User, got %v", msg.Role)
+	}
+}
+
+func TestParseMalformedLine(t *testing.T) {
+	f, err := os.Open("testdata/with_malformed.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	msgs, err := session.ParseAll(f)
+	if err != nil {
+		t.Fatalf("ParseAll should not error on malformed lines: %v", err)
+	}
+	// The malformed line is skipped; the two valid lines are returned.
+	if len(msgs) != 2 {
+		t.Errorf("want 2 messages (malformed line skipped), got %d", len(msgs))
 	}
 }

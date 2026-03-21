@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"time"
 )
 
@@ -59,7 +60,7 @@ func ParseAll(r io.Reader) ([]Message, error) {
 		}
 		msg, isToolResult, err := p.parseLine(line)
 		if err != nil {
-			fmt.Fprintf(io.Discard, "cctail: line %d: %v\n", lineNum, err)
+			fmt.Fprintf(os.Stderr, "cctail: line %d: %v\n", lineNum, err)
 			continue
 		}
 		if !isToolResult {
@@ -170,8 +171,8 @@ func (p *Parser) parseContent(raw json.RawMessage) ([]Block, bool, error) {
 	return blocks, allToolResults, nil
 }
 
-// ExportParseLine is the exported version of parseLine for use in main.
+// ParseLine parses a single JSONL line and returns the parsed message.
 // Returns isToolResult=true if the line should not produce a new Message entry.
-func (p *Parser) ExportParseLine(line []byte) (Message, bool, error) {
+func (p *Parser) ParseLine(line []byte) (Message, bool, error) {
 	return p.parseLine(line)
 }
