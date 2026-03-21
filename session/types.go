@@ -1,0 +1,69 @@
+package session
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Role identifies whether a message came from the user or the assistant.
+type Role int
+
+const (
+	RoleUser      Role = iota
+	RoleAssistant
+)
+
+func (r Role) String() string {
+	if r == RoleUser {
+		return "User"
+	}
+	return "Assistant"
+}
+
+// Block is a single content item within a message.
+type Block interface {
+	blockType() string
+}
+
+// TextBlock holds a plain text segment.
+type TextBlock struct {
+	Text string
+}
+
+func (t TextBlock) blockType() string { return "text" }
+
+// ToolCall pairs a tool_use with its (possibly pending) tool_result.
+// Result is nil when the tool call is in-flight.
+type ToolCall struct {
+	ID       string
+	Name     string
+	Input    json.RawMessage
+	Result   *ToolResult // nil = in-flight
+	Expanded bool        // UI state: output visible
+}
+
+func (t ToolCall) blockType() string { return "tool_call" }
+
+// ToolResult holds the output of a completed tool call.
+type ToolResult struct {
+	Content string
+	IsError bool
+}
+
+// Message is the top-level unit displayed in the viewport.
+type Message struct {
+	UUID      string
+	Timestamp time.Time
+	Role      Role
+	Blocks    []Block
+}
+
+// SessionInfo describes a discovered JSONL session file.
+type SessionInfo struct {
+	Path         string
+	ShortID      string // first 7 chars of the filename stem
+	ProjectName  string // last path segment of the decoded project directory name
+	ModTime      time.Time
+	MessageCount int
+	Active       bool // modified within last 5 minutes
+}
