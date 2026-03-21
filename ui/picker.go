@@ -76,11 +76,18 @@ func (m PickerModel) Chosen() *session.SessionInfo { return m.chosen }
 // RunPicker runs the interactive picker and returns the selected session.
 // Returns nil if the user quit without selecting.
 func RunPicker(sessions []session.SessionInfo) (*session.SessionInfo, error) {
+	if len(sessions) == 0 {
+		return nil, fmt.Errorf("no sessions to select from")
+	}
 	m := NewPickerModel(sessions, 80, 24)
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	final, err := p.Run()
 	if err != nil {
 		return nil, err
 	}
-	return final.(PickerModel).Chosen(), nil
+	pm, ok := final.(PickerModel)
+	if !ok {
+		return nil, fmt.Errorf("unexpected model type: %T", final)
+	}
+	return pm.Chosen(), nil
 }
