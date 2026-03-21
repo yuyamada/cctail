@@ -1,0 +1,128 @@
+package session_test
+
+import (
+	"os"
+	"testing"
+	"time"
+
+	"github.com/yuyamada/cctail/session"
+)
+
+func TestParseSimple(t *testing.T) {
+	f, err := os.Open("testdata/simple.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	msgs, err := session.ParseAll(f)
+	if err != nil {
+		t.Fatalf("ParseAll error: %v", err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("want 2 messages, got %d", len(msgs))
+	}
+
+	if msgs[0].Role != session.RoleUser {
+		t.Errorf("msg[0] role: want User, got %v", msgs[0].Role)
+	}
+	if msgs[1].Role != session.RoleAssistant {
+		t.Errorf("msg[1] role: want Assistant, got %v", msgs[1].Role)
+	}
+	if len(msgs[1].Blocks) != 1 {
+		t.Fatalf("msg[1] blocks: want 1, got %d", len(msgs[1].Blocks))
+	}
+	tb, ok := msgs[1].Blocks[0].(session.TextBlock)
+	if !ok {
+		t.Fatalf("msg[1].Blocks[0] is not TextBlock")
+	}
+	if tb.Text != "Hi there!" {
+		t.Errorf("text: want %q, got %q", "Hi there!", tb.Text)
+	}
+}
+
+func TestParseWithTools(t *testing.T) {
+	f, err := os.Open("testdata/with_tools.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	msgs, err := session.ParseAll(f)
+	if err != nil {
+		t.Fatalf("ParseAll error: %v", err)
+	}
+
+	// User message with tool_result is merged into the assistant message's ToolCall
+	// The parser should produce 2 logical messages: user text + assistant with paired tool call
+	assistantMsg := msgs[1]
+	if len(assistantMsg.Blocks) != 2 {
+		t.Fatalf("assistant blocks: want 2 (text + tool_call), got %d", len(assistantMsg.Blocks))
+	}
+	tc, ok := assistantMsg.Blocks[1].(session.ToolCall)
+	if !ok {
+		t.Fatalf("block[1] is not ToolCall")
+	}
+	if tc.Name != "Bash" {
+		t.Errorf("tool name: want Bash, got %s", tc.Name)
+	}
+	if tc.Result == nil {
+		t.Fatal("ToolCall.Result is nil, want paired result")
+	}
+	if tc.Result.Content != "PASS" {
+		t.Errorf("result content: want PASS, got %s", tc.Result.Content)
+	}
+	if tc.Result.IsError {
+		t.Errorf("result IsError: want false, got true")
+	}
+}
+
+func TestParseInflightTool(t *testing.T) {
+	f, err := os.Open("testdata/inflight_tool.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	msgs, err := session.ParseAll(f)
+	if err != nil {
+		t.Fatalf("ParseAll error: %v", err)
+	}
+
+	tc, ok := msgs[0].Blocks[0].(session.ToolCall)
+	if !ok {
+		t.Fatal("block[0] is not ToolCall")
+	}
+	if tc.Result != nil {
+		t.Errorf("in-flight ToolCall.Result should be nil")
+	}
+}
+
+func TestParseTimestamp(t *testing.T) {
+	f, err := os.Open("testdata/simple.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	msgs, _ := session.ParseAll(f)
+	want := time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC)
+	if !msgs[0].Timestamp.Equal(want) {
+		t.Errorf("timestamp: want %v, got %v", want, msgs[0].Timestamp)
+	}
+}
+
+func TestExportParseLine(t *testing.T) {
+	p := session.NewParser()
+	line := []byte(`{"type":"user","uuid":"u1","timestamp":"2024-01-01T12:00:00Z","message":{"role":"user","content":"hello"}}`)
+	msg, isToolResult, err := p.ExportParseLine(line)
+	if err != nil {
+		t.Fatalf("ExportParseLine error: %v", err)
+	}
+	if isToolResult {
+		t.Error("user text message should not be isToolResult")
+	}
+	if msg.Role != session.RoleUser {
+		t.Errorf("role: want User, got %v", msg.Role)
+	}
+}
