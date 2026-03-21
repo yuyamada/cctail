@@ -1,0 +1,86 @@
+package ui
+
+import (
+	"fmt"
+
+	"github.com/charmbracelet/bubbles/list"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/yuyamada/cctail/session"
+)
+
+// sessionItem adapts SessionInfo to the bubbles/list.Item interface.
+type sessionItem struct {
+	info session.SessionInfo
+}
+
+func (s sessionItem) Title() string { return s.info.ShortID }
+func (s sessionItem) Description() string {
+	age := s.info.ModTime.Format("2006-01-02 15:04")
+	label := ""
+	if s.info.Active {
+		label = " (active)"
+	}
+	return fmt.Sprintf("%s%s  %d messages", age, label, s.info.MessageCount)
+}
+func (s sessionItem) FilterValue() string { return s.info.ShortID }
+
+// PickerModel is a Bubble Tea model for selecting a session.
+type PickerModel struct {
+	list   list.Model
+	chosen *session.SessionInfo
+}
+
+func NewPickerModel(sessions []session.SessionInfo, width, height int) PickerModel {
+	items := make([]list.Item, len(sessions))
+	for i, s := range sessions {
+		items[i] = sessionItem{info: s}
+	}
+	l := list.New(items, list.NewDefaultDelegate(), width, height-4)
+	l.Title = "cctail — select a session"
+	l.SetShowStatusBar(false)
+	l.SetFilteringEnabled(false)
+	return PickerModel{list: l}
+}
+
+func (m PickerModel) Init() tea.Cmd { return nil }
+
+func (m PickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.KeyMsg:
+		switch msg.String() {
+		case "q", "ctrl+c":
+			return m, tea.Quit
+		case "enter":
+			if i, ok := m.list.SelectedItem().(sessionItem); ok {
+				info := i.info
+				m.chosen = &info
+				return m, tea.Quit
+			}
+		}
+	case tea.WindowSizeMsg:
+		m.list.SetSize(msg.Width, msg.Height-4)
+	}
+	var cmd tea.Cmd
+	m.list, cmd = m.list.Update(msg)
+	return m, cmd
+}
+
+func (m PickerModel) View() string {
+	footer := "\n  j/k:navigate  Enter:select  q:quit"
+	return m.list.View() + footer
+}
+
+// Chosen returns the selected session, or nil if none was chosen.
+func (m PickerModel) Chosen() *session.SessionInfo { return m.chosen }
+
+// RunPicker runs the interactive picker and returns the selected session.
+// Returns nil if the user quit without selecting.
+func RunPicker(sessions []session.SessionInfo) (*session.SessionInfo, error) {
+	m := NewPickerModel(sessions, 80, 24)
+	p := tea.NewProgram(m, tea.WithAltScreen())
+	final, err := p.Run()
+	if err != nil {
+		return nil, err
+	}
+	return final.(PickerModel).Chosen(), nil
+}
