@@ -104,7 +104,7 @@ func (p *Parser) parseLine(line []byte) (msg Message, isToolResult bool, err err
 	case "assistant":
 		msg.Role = RoleAssistant
 	default:
-		return msg, false, fmt.Errorf("unknown type %q", entry.Type)
+		return msg, true, nil // unknown type (progress, system, etc.): skip silently
 	}
 
 	blocks, allToolResults, err := p.parseContent(entry.Message.Content)
