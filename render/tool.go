@@ -12,7 +12,7 @@ import (
 var (
 	styleBulletOk      = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
 	styleBulletErr     = lipgloss.NewStyle().Foreground(lipgloss.Color("174"))
-	styleBulletPending = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	styleBulletPending = lipgloss.NewStyle().Foreground(lipgloss.Color("246"))
 	styleBulletSkill   = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
 	styleToolName      = lipgloss.NewStyle().Bold(true)
 	styleDim           = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
