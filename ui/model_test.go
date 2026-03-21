@@ -122,6 +122,30 @@ func TestMouseClickCollapses(t *testing.T) {
 	}
 }
 
+// TestLoadMessagesMatchesIncrementalAdd verifies that LoadMessages (bulk) and
+// repeated AddMessage (incremental) produce identical viewport content.
+func TestLoadMessagesMatchesIncrementalAdd(t *testing.T) {
+	msgs := []session.Message{
+		makeMsg(session.RoleUser, "first"),
+		makeMsg(session.RoleAssistant, "second"),
+		makeMsg(session.RoleUser, "third"),
+	}
+
+	bulk := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	bulk.LoadMessages(msgs)
+
+	incr := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	for _, msg := range msgs {
+		incr.AddMessage(msg)
+	}
+
+	if bulk.View() != incr.View() {
+		t.Error("LoadMessages and AddMessage should produce identical viewport content")
+		t.Logf("bulk:\n%s\n", bulk.View())
+		t.Logf("incremental:\n%s\n", incr.View())
+	}
+}
+
 func TestMouseIgnoresNonToolLine(t *testing.T) {
 	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
 	msg := makeMsg(session.RoleUser, "hello")

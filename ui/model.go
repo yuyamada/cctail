@@ -37,6 +37,7 @@ type Config struct {
 type Model struct {
 	cfg           Config
 	messages      []session.Message
+	content       string // cached rendered viewport content
 	lineMap       []string
 	expandedTools map[string]bool
 	followMode    bool
@@ -71,10 +72,24 @@ func (m Model) FollowMode() bool { return m.followMode }
 // SwitchSession reports whether the model quit via the 's' key (session switch).
 func (m Model) SwitchSession() bool { return m.switchSession }
 
-// AddMessage appends a message and refreshes the viewport.
-func (m *Model) AddMessage(msg session.Message) {
-	m.messages = append(m.messages, msg)
+// LoadMessages bulk-loads messages with a single viewport refresh (O(N)).
+func (m *Model) LoadMessages(msgs []session.Message) {
+	m.messages = msgs
 	m.refreshViewport()
+}
+
+// AddMessage appends a single message incrementally (O(1)) without a full rebuild.
+func (m *Model) AddMessage(msg session.Message) {
+	sep := ""
+	if len(m.messages) > 0 {
+		sep = "\n"
+		m.lineMap = append(m.lineMap, "")
+	}
+	m.messages = append(m.messages, msg)
+	c, lines := m.renderMessageBlocks(msg)
+	m.content += sep + c
+	m.lineMap = append(m.lineMap, lines...)
+	m.viewport.SetContent(m.content)
 }
 
 func (m Model) Init() tea.Cmd { return nil }
@@ -165,55 +180,65 @@ func (m Model) renderFooter() string {
 	return lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(parts)
 }
 
-func (m *Model) refreshViewport() {
+// renderMessageBlocks renders a single message's blocks into content + lineMap slice.
+func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMap []string) {
 	var sb strings.Builder
-	var lineMap []string
-
-	addLines := func(rendered string, toolID string) {
+	add := func(rendered string, toolID string) {
 		sb.WriteString(rendered)
 		n := strings.Count(rendered, "\n")
 		for i := 0; i < n; i++ {
 			lineMap = append(lineMap, toolID)
 		}
 	}
+	for _, block := range msg.Blocks {
+		switch b := block.(type) {
+		case session.TextBlock:
+			if msg.Role == session.RoleUser {
+				add(render.UserText(b.Text, m.width)+"\n", "")
+			} else {
+				add(render.AssistantText(b.Text, m.width)+"\n", "")
+			}
+		case session.ToolCall:
+			if b.Name == "Skill" {
+				break // SkillBlock in the user message already represents this
+			}
+			var rendered string
+			if m.expandedTools[b.ID] {
+				rendered = render.ToolExpanded(b, m.width) + "\n"
+			} else {
+				rendered = render.ToolLine(b, m.width) + "\n"
+			}
+			add(rendered, b.ID)
+		case session.SkillBlock:
+			var rendered string
+			if m.expandedTools[b.ID] {
+				rendered = render.SkillExpanded(b) + "\n"
+			} else {
+				rendered = render.SkillLine(b) + "\n"
+			}
+			add(rendered, b.ID)
+		}
+	}
+	return sb.String(), lineMap
+}
+
+func (m *Model) refreshViewport() {
+	var sb strings.Builder
+	var lineMap []string
 
 	for msgIdx, msg := range m.messages {
 		if msgIdx > 0 {
-			addLines("\n", "")
+			sb.WriteString("\n")
+			lineMap = append(lineMap, "")
 		}
-		for _, block := range msg.Blocks {
-			switch b := block.(type) {
-			case session.TextBlock:
-				if msg.Role == session.RoleUser {
-					addLines(render.UserText(b.Text, m.width)+"\n", "")
-				} else {
-					addLines(render.AssistantText(b.Text, m.width)+"\n", "")
-				}
-			case session.ToolCall:
-				if b.Name == "Skill" {
-					break // SkillBlock in the user message already represents this
-				}
-				var rendered string
-				if m.expandedTools[b.ID] {
-					rendered = render.ToolExpanded(b, m.width) + "\n"
-				} else {
-					rendered = render.ToolLine(b, m.width) + "\n"
-				}
-				addLines(rendered, b.ID)
-			case session.SkillBlock:
-				var rendered string
-				if m.expandedTools[b.ID] {
-					rendered = render.SkillExpanded(b) + "\n"
-				} else {
-					rendered = render.SkillLine(b) + "\n"
-				}
-				addLines(rendered, b.ID)
-			}
-		}
+		c, lines := m.renderMessageBlocks(msg)
+		sb.WriteString(c)
+		lineMap = append(lineMap, lines...)
 	}
 
+	m.content = sb.String()
 	m.lineMap = lineMap
-	m.viewport.SetContent(sb.String())
+	m.viewport.SetContent(m.content)
 }
 
 func (m *Model) toggleExpand(id string) {

@@ -119,8 +119,8 @@ const userPromptMarker = "\x1b[38;5;239m❯\x1b[39m"
 func UserText(text string, width int) string {
 	lines := strings.Split(text, "\n")
 	style := lipgloss.NewStyle().Background(lipgloss.Color("237"))
-	if width > 0 {
-		style = style.Width(width)
+	if width > 1 {
+		style = style.Width(width - 1) // -1 prevents trailing reset from overflowing to next terminal row
 	}
 	for i, line := range lines {
 		if i == 0 {

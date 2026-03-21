@@ -114,9 +114,7 @@ func run(sessionPath string) (done bool, err error) {
 		Height:      24,
 		SessionInfo: info,
 	})
-	for _, msg := range messages {
-		m.AddMessage(msg)
-	}
+	m.LoadMessages(messages)
 
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 
