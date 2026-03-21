@@ -39,9 +39,9 @@ func highlightTags(text string) string {
 	})
 }
 
-// renderMarkdown applies basic terminal markdown formatting to assistant text.
+// RenderMarkdown applies basic terminal markdown formatting to assistant text.
 // It handles fenced code blocks, headers, bold, italic, and inline code.
-func renderMarkdown(text string, width int) string {
+func RenderMarkdown(text string, width int) string {
 	// Split on fenced code blocks to process them separately.
 	parts := reCodeFence.Split(text, -1)
 	matches := reCodeFence.FindAllStringSubmatch(text, -1)
@@ -167,7 +167,7 @@ func Message(msg session.Message, opts Options) string {
 				sb.WriteString(UserText(b.Text, opts.Width))
 				sb.WriteString("\n")
 			} else {
-				sb.WriteString(renderMarkdown(b.Text, opts.Width))
+				sb.WriteString(RenderMarkdown(b.Text, opts.Width))
 				sb.WriteString("\n")
 			}
 		case session.ToolCall:
