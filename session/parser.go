@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -36,6 +37,7 @@ type rawBlock struct {
 type Parser struct {
 	pendingTools    map[string]*ToolCall // keyed by tool_use_id
 	lastUpdatedTool *ToolCall
+	skillCount      int
 }
 
 // NewParser creates a new Parser.
@@ -129,6 +131,11 @@ func (p *Parser) parseContent(raw json.RawMessage) ([]Block, bool, error) {
 		if err := json.Unmarshal(raw, &s); err != nil {
 			return nil, false, err
 		}
+		if strings.HasPrefix(s, "Base directory for this skill:") {
+			id := fmt.Sprintf("skill-%d", p.skillCount)
+			p.skillCount++
+			return []Block{SkillBlock{ID: id, Name: extractSkillName(s), Content: s}}, false, nil
+		}
 		return []Block{TextBlock{Text: s}}, false, nil
 	}
 
@@ -142,7 +149,13 @@ func (p *Parser) parseContent(raw json.RawMessage) ([]Block, bool, error) {
 	for _, rb := range rawBlocks {
 		switch rb.Type {
 		case "text":
-			blocks = append(blocks, TextBlock{Text: rb.Text})
+			if strings.HasPrefix(rb.Text, "Base directory for this skill:") {
+				id := fmt.Sprintf("skill-%d", p.skillCount)
+				p.skillCount++
+				blocks = append(blocks, SkillBlock{ID: id, Name: extractSkillName(rb.Text), Content: rb.Text})
+			} else {
+				blocks = append(blocks, TextBlock{Text: rb.Text})
+			}
 		case "tool_use":
 			tc := &ToolCall{ID: rb.ID, Name: rb.Name, Input: rb.Input}
 			p.pendingTools[rb.ID] = tc
@@ -184,4 +197,19 @@ func (p *Parser) ParseLine(line []byte) (Message, bool, error) {
 // call that processed a tool_result, or nil if no tool_result was processed.
 func (p *Parser) LastUpdatedTool() *ToolCall {
 	return p.lastUpdatedTool
+}
+
+// extractSkillName derives a "namespace:skill" name from the first line of a
+// skill injection block ("Base directory for this skill: /path/skills/ns/name").
+func extractSkillName(text string) string {
+	firstLine := text
+	if i := strings.IndexByte(text, '\n'); i >= 0 {
+		firstLine = text[:i]
+	}
+	_, path, _ := strings.Cut(firstLine, ": ")
+	path = strings.TrimSpace(path)
+	if i := strings.LastIndex(path, "/skills/"); i >= 0 {
+		path = path[i+len("/skills/"):]
+	}
+	return strings.ReplaceAll(path, "/", ":")
 }

@@ -105,8 +105,8 @@ func TestToolExpanded_ShowsOutput(t *testing.T) {
 		Result: &session.ToolResult{Content: "line1\nline2", IsError: false},
 	}
 	out := ToolExpanded(tc, 80)
-	if !strings.Contains(out, "│") {
-		t.Error("missing │ prefix")
+	if !strings.Contains(out, "⎿") {
+		t.Error("missing ⎿ prefix")
 	}
 	if !strings.Contains(out, "line1") || !strings.Contains(out, "line2") {
 		t.Error("missing output content")

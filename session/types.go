@@ -57,6 +57,15 @@ type Message struct {
 	Blocks    []Block
 }
 
+// SkillBlock holds a skill injection that was prepended as a user prompt block.
+type SkillBlock struct {
+	ID      string
+	Name    string
+	Content string
+}
+
+func (s SkillBlock) blockType() string { return "skill" }
+
 // SessionInfo describes a discovered JSONL session file.
 type SessionInfo struct {
 	Path         string

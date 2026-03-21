@@ -69,14 +69,14 @@ func TestMouseClickExpandsTool(t *testing.T) {
 	m.AddMessage(msg)
 	view1 := m.View()
 
-	// Click at Y=1 (tool is on row 1, since header is row 0)
-	updated, _ := m.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 1})
+	// Click at Y=0 (tool is on the first viewport row; no header row)
+	updated, _ := m.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 0})
 	m2 := updated.(ui.Model)
 	view2 := m2.View()
 
-	// After expanding, the view should contain "│ some content" (expanded content marker with the result)
-	if !strings.Contains(view2, "│ some content") {
-		t.Error("expected expanded tool output to contain '│ some content', but did not find it")
+	// After expanding, the view should contain ⎿ and the output content.
+	if !strings.Contains(view2, "⎿") || !strings.Contains(view2, "some content") {
+		t.Error("expected expanded tool output to contain '⎿' and 'some content', but did not find it")
 		t.Logf("view before click:\n%s\n", view1)
 		t.Logf("view after click:\n%s\n", view2)
 	}
@@ -102,22 +102,22 @@ func TestMouseClickCollapses(t *testing.T) {
 	m.AddMessage(msg)
 
 	// Click once to expand
-	updated, _ := m.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 1})
+	updated, _ := m.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 0})
 	m2 := updated.(ui.Model)
 	view2 := m2.View()
 
-	if !strings.Contains(view2, "│ some content") {
-		t.Error("first click should expand tool and show '│ some content'")
+	if !strings.Contains(view2, "⎿") || !strings.Contains(view2, "some content") {
+		t.Error("first click should expand tool and show ⎿ with output content")
 	}
 
 	// Click again to collapse
-	updated, _ = m2.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 1})
+	updated, _ = m2.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 0})
 	m3 := updated.(ui.Model)
 	view3 := m3.View()
 
-	// After collapsing, the expanded content "│ some content" should be gone
-	if strings.Contains(view3, "│ some content") {
-		t.Error("second click should collapse tool and remove the expanded content")
+	// After collapsing, ⎿ should be gone
+	if strings.Contains(view3, "⎿") {
+		t.Error("second click should collapse tool and remove ⎿ expanded content")
 		t.Logf("view after second click:\n%s\n", view3)
 	}
 }
