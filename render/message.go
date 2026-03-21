@@ -157,7 +157,7 @@ func AssistantText(text string, width int) string {
 // SkillLine renders a collapsed skill injection as a single line.
 func SkillLine(sk session.SkillBlock) string {
 	bullet := styleBulletSkill.Render("⏺")
-	name := styleToolName.Render("Skill") + styleDim.Render("("+sk.Name+")")
+	name := styleToolName.Render("Skill") + "("+sk.Name+")"
 	return bullet + " " + name
 }
 
@@ -193,6 +193,9 @@ func Message(msg session.Message, opts Options) string {
 				sb.WriteString("\n")
 			}
 		case session.ToolCall:
+			if b.Name == "Skill" {
+				break // SkillBlock in the user message already represents this
+			}
 			if opts.ExpandedTools[b.ID] {
 				sb.WriteString(ToolExpanded(b, opts.Width))
 			} else {
