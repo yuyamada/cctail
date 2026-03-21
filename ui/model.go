@@ -72,10 +72,12 @@ func (m Model) FollowMode() bool { return m.followMode }
 // SwitchSession reports whether the model quit via the 's' key (session switch).
 func (m Model) SwitchSession() bool { return m.switchSession }
 
-// LoadMessages bulk-loads messages with a single viewport refresh (O(N)).
+// LoadMessages bulk-loads messages with a single viewport refresh (O(N))
+// and scrolls to the bottom so the most recent content is visible on startup.
 func (m *Model) LoadMessages(msgs []session.Message) {
 	m.messages = msgs
 	m.refreshViewport()
+	m.viewport.GotoBottom()
 }
 
 // AddMessage appends a single message incrementally (O(1)) without a full rebuild.
