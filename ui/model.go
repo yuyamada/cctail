@@ -115,6 +115,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if absLine >= 0 && absLine < len(m.lineMap) {
 				m.toggleExpand(m.lineMap[absLine])
 			}
+			return m, nil // left click fully handled; don't forward to viewport
 		}
 
 	case tea.KeyMsg:
