@@ -72,18 +72,7 @@ func run(sessionPath string) (done bool, err error) {
 		if len(sessions) == 0 {
 			return true, fmt.Errorf("no Claude Code sessions found for %s", cwd)
 		}
-		if len(sessions) == 1 {
-			info = sessions[0]
-		} else {
-			chosen, err := ui.RunPicker(sessions)
-			if err != nil {
-				return true, fmt.Errorf("session picker: %w", err)
-			}
-			if chosen == nil {
-				return true, nil // user quit picker
-			}
-			info = *chosen
-		}
+		info = sessions[0] // auto-select most recent session
 		sessionPath = info.Path
 	} else {
 		info = session.SessionInfo{Path: sessionPath, ShortID: sessionPath}
