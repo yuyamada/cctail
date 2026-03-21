@@ -83,6 +83,21 @@ func TestToolLine_Success(t *testing.T) {
 	}
 }
 
+func TestToolLine_Error(t *testing.T) {
+	tc := session.ToolCall{
+		ID: "1", Name: "Bash",
+		Input:  json.RawMessage(`{"command":"bad cmd"}`),
+		Result: &session.ToolResult{Content: "error", IsError: true},
+	}
+	line := ToolLine(tc, 80)
+	if !strings.Contains(line, "Bash") {
+		t.Error("missing tool name")
+	}
+	if !strings.Contains(line, "bad cmd") {
+		t.Error("missing arg")
+	}
+}
+
 func TestToolExpanded_ShowsOutput(t *testing.T) {
 	tc := session.ToolCall{
 		ID: "1", Name: "Read",

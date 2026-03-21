@@ -83,6 +83,7 @@ func extractArgs(input json.RawMessage) string {
 
 // ToolLine renders a single collapsed (or in-flight) tool call line.
 func ToolLine(tc session.ToolCall, width int) string {
+	// width is reserved for future line-wrapping; unused now
 	var bullet string
 	if tc.Result == nil {
 		bullet = styleBulletPending.Render("⏺")
@@ -100,6 +101,7 @@ func ToolLine(tc session.ToolCall, width int) string {
 
 // ToolExpanded renders the tool call header plus │-prefixed output lines.
 func ToolExpanded(tc session.ToolCall, width int) string {
+	// width passed to ToolLine for future use
 	header := ToolLine(tc, width)
 	if tc.Result == nil {
 		return header
