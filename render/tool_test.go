@@ -1,72 +1,99 @@
-package render_test
+package render
 
 import (
 	"encoding/json"
 	"strings"
 	"testing"
 
-	"github.com/yuyamada/cctail/render"
 	"github.com/yuyamada/cctail/session"
 )
 
-func newTC(name string, result *session.ToolResult) session.ToolCall {
-	return session.ToolCall{
-		ID:     "t1",
-		Name:   name,
-		Input:  json.RawMessage(`{"command":"go test"}`),
-		Result: result,
+func TestExtractArgs_FilePath(t *testing.T) {
+	input := json.RawMessage(`{"file_path": "path/to/file.go"}`)
+	got := extractArgs(input)
+	if got != "path/to/file.go" {
+		t.Errorf("got %q", got)
 	}
 }
 
-func TestToolCollapsed(t *testing.T) {
-	tc := newTC("Bash", &session.ToolResult{Content: "PASS", IsError: false})
-	out := render.ToolLine(tc, false, 80)
-	if !strings.Contains(out, "▶") {
-		t.Errorf("collapsed tool should contain ▶, got: %s", out)
-	}
-	if !strings.Contains(out, "Bash") {
-		t.Errorf("tool name missing: %s", out)
-	}
-	if !strings.Contains(out, "[ok]") {
-		t.Errorf("[ok] badge missing: %s", out)
+func TestExtractArgs_Command(t *testing.T) {
+	input := json.RawMessage(`{"command": "go test ./..."}`)
+	got := extractArgs(input)
+	if got != "go test ./..." {
+		t.Errorf("got %q", got)
 	}
 }
 
-func TestToolCollapsedError(t *testing.T) {
-	tc := newTC("Bash", &session.ToolResult{Content: "FAIL", IsError: true})
-	out := render.ToolLine(tc, false, 80)
-	if !strings.Contains(out, "[err]") {
-		t.Errorf("[err] badge missing: %s", out)
+func TestExtractArgs_Pattern(t *testing.T) {
+	input := json.RawMessage(`{"pattern": "func.*Error", "path": "session/"}`)
+	got := extractArgs(input)
+	if got != "func.*Error in session/" {
+		t.Errorf("got %q", got)
 	}
 }
 
-func TestToolInFlight(t *testing.T) {
-	tc := newTC("Read", nil)
-	out := render.ToolLine(tc, false, 80)
-	if !strings.Contains(out, "⟳") {
-		t.Errorf("in-flight tool should contain ⟳, got: %s", out)
-	}
-	if strings.Contains(out, "[ok]") || strings.Contains(out, "[err]") {
-		t.Errorf("in-flight tool should have no badge: %s", out)
+func TestExtractArgs_FallbackAlphabetical(t *testing.T) {
+	// "alpha" comes before "beta" alphabetically
+	input := json.RawMessage(`{"beta": "b-value", "alpha": "a-value"}`)
+	got := extractArgs(input)
+	if got != "a-value" {
+		t.Errorf("got %q, want a-value", got)
 	}
 }
 
-func TestToolExpanded(t *testing.T) {
-	tc := newTC("Bash", &session.ToolResult{Content: "PASS\nok pkg", IsError: false})
-	out := render.ToolExpanded(tc, 80)
-	if !strings.Contains(out, "▼") {
-		t.Errorf("expanded tool should contain ▼: %s", out)
+func TestExtractArgs_Truncation(t *testing.T) {
+	long := strings.Repeat("x", 65) // 65 chars, exceeds 60-char limit
+	input := json.RawMessage(`{"file_path": "` + long + `"}`)
+	got := extractArgs(input)
+	if len([]rune(got)) != 60 {
+		t.Errorf("got len %d, want 60", len([]rune(got)))
 	}
-	if !strings.Contains(out, "PASS") {
-		t.Errorf("expanded tool should contain result content: %s", out)
+	if !strings.HasSuffix(got, "…") {
+		t.Errorf("got %q, want trailing …", got)
 	}
 }
 
-func TestToolFocused(t *testing.T) {
-	tc := newTC("Read", &session.ToolResult{Content: "data", IsError: false})
-	focused := render.ToolLine(tc, true, 80)
-	notFocused := render.ToolLine(tc, false, 80)
-	if focused == notFocused {
-		t.Errorf("focused and unfocused renders should differ")
+func TestExtractArgs_Empty(t *testing.T) {
+	got := extractArgs(json.RawMessage(`{}`))
+	if got != "" {
+		t.Errorf("got %q, want empty", got)
+	}
+}
+
+func TestToolLine_Pending(t *testing.T) {
+	tc := session.ToolCall{ID: "1", Name: "Read", Input: json.RawMessage(`{"file_path":"foo.go"}`)}
+	line := ToolLine(tc, 80)
+	if !strings.Contains(line, "Read") {
+		t.Error("missing tool name")
+	}
+	if !strings.Contains(line, "foo.go") {
+		t.Error("missing arg")
+	}
+}
+
+func TestToolLine_Success(t *testing.T) {
+	tc := session.ToolCall{
+		ID: "1", Name: "Read",
+		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
+		Result: &session.ToolResult{Content: "ok", IsError: false},
+	}
+	line := ToolLine(tc, 80)
+	if !strings.Contains(line, "Read") {
+		t.Error("missing tool name")
+	}
+}
+
+func TestToolExpanded_ShowsOutput(t *testing.T) {
+	tc := session.ToolCall{
+		ID: "1", Name: "Read",
+		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
+		Result: &session.ToolResult{Content: "line1\nline2", IsError: false},
+	}
+	out := ToolExpanded(tc, 80)
+	if !strings.Contains(out, "│") {
+		t.Error("missing │ prefix")
+	}
+	if !strings.Contains(out, "line1") || !strings.Contains(out, "line2") {
+		t.Error("missing output content")
 	}
 }

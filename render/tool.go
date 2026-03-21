@@ -1,7 +1,8 @@
 package render
 
 import (
-	"fmt"
+	"encoding/json"
+	"sort"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -9,76 +10,106 @@ import (
 )
 
 var (
-	styleFocused = lipgloss.NewStyle().Background(lipgloss.Color("237"))
-	styleOk      = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
-	styleErr     = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
-	styleSpinner = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	styleBox     = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
+	styleBulletOk      = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
+	styleBulletErr     = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	styleBulletPending = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	styleToolName      = lipgloss.NewStyle().Bold(true)
+	styleDim           = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 )
 
-// truncateName truncates s to at most n visible characters, appending "…" if cut.
-func truncateName(s string, n int) string {
-	if len(s) <= n {
-		return s
+// extractArgs extracts a human-readable argument representation from the JSON input.
+func extractArgs(input json.RawMessage) string {
+	if len(input) == 0 {
+		return ""
 	}
-	return s[:n-1] + "…"
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(input, &m); err != nil {
+		return ""
+	}
+
+	getString := func(key string) (string, bool) {
+		v, ok := m[key]
+		if !ok {
+			return "", false
+		}
+		var s string
+		if err := json.Unmarshal(v, &s); err != nil {
+			return "", false
+		}
+		return s, true
+	}
+
+	trunc := func(s string, n int) string {
+		if len([]rune(s)) <= n {
+			return s
+		}
+		return string([]rune(s)[:n-1]) + "…"
+	}
+
+	if v, ok := getString("file_path"); ok {
+		return trunc(v, 60)
+	}
+	if v, ok := getString("command"); ok {
+		return trunc(v, 60)
+	}
+	if v, ok := getString("pattern"); ok {
+		arg := trunc(v, 40)
+		if p, ok := getString("path"); ok {
+			suffix := " in " + p
+			if len([]rune(arg+suffix)) > 60 {
+				suffix = " in " + trunc(p, 60-len([]rune(arg))-4)
+			}
+			arg += suffix
+		}
+		return arg
+	}
+	if v, ok := getString("query"); ok {
+		return trunc(v, 60)
+	}
+
+	// Fallback: sort keys alphabetically, take first string value
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if v, ok := getString(k); ok {
+			return trunc(v, 60)
+		}
+	}
+	return ""
 }
 
 // ToolLine renders a single collapsed (or in-flight) tool call line.
-// focused applies a background highlight when true.
-func ToolLine(tc session.ToolCall, focused bool, width int) string {
-	var icon, badge string
-
+func ToolLine(tc session.ToolCall, width int) string {
+	var bullet string
 	if tc.Result == nil {
-		icon = styleSpinner.Render("⟳")
-		badge = ""
+		bullet = styleBulletPending.Render("⏺")
 	} else if tc.Result.IsError {
-		icon = "▶"
-		badge = styleErr.Render("[err]")
+		bullet = styleBulletErr.Render("⏺")
 	} else {
-		icon = "▶"
-		badge = styleOk.Render("[ok]")
+		bullet = styleBulletOk.Render("⏺")
 	}
 
-	line := fmt.Sprintf("  %s %-12s %s", icon, truncateName(tc.Name, 12), badge)
-	if focused {
-		line = styleFocused.Width(width).Render(line)
-	}
-	return line
+	args := extractArgs(tc.Input)
+	name := styleToolName.Render(tc.Name)
+	argsStr := styleDim.Render("(" + args + ")")
+	return bullet + " " + name + argsStr
 }
 
-// ToolExpanded renders the full tool call header + output box.
+// ToolExpanded renders the tool call header plus │-prefixed output lines.
 func ToolExpanded(tc session.ToolCall, width int) string {
-	var badge string
-	if tc.Result != nil {
-		if tc.Result.IsError {
-			badge = styleErr.Render("[err]")
-		} else {
-			badge = styleOk.Render("[ok]")
-		}
-	}
-
-	header := fmt.Sprintf("  ▼ %-12s %s", truncateName(tc.Name, 12), badge)
+	header := ToolLine(tc, width)
 	if tc.Result == nil {
 		return header
 	}
-	if width < 20 {
-		return header
-	}
-
 	content := strings.TrimRight(tc.Result.Content, "\n")
-	boxWidth := width - 6
-	if boxWidth < 10 {
-		boxWidth = 10
+	var sb strings.Builder
+	sb.WriteString(header)
+	for _, line := range strings.Split(content, "\n") {
+		sb.WriteString("\n")
+		sb.WriteString(styleDim.Render("│ ") + line)
 	}
-	box := styleBox.Width(boxWidth).Render(content)
-	return header + "\n" + indentBlock(box, "  ")
-}
-
-func indentBlock(s, prefix string) string {
-	lines := strings.Split(s, "\n")
-	for i, l := range lines {
-		lines[i] = prefix + l
-	}
-	return strings.Join(lines, "\n")
+	return sb.String()
 }

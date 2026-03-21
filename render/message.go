@@ -57,12 +57,11 @@ func Message(msg session.Message, opts Options) string {
 			sb.WriteString(b.Text)
 			sb.WriteString("\n")
 		case session.ToolCall:
-			focused := b.ID == opts.FocusedTool
 			expanded := opts.ExpandedTools[b.ID]
 			if expanded {
 				sb.WriteString(ToolExpanded(b, opts.Width))
 			} else {
-				sb.WriteString(ToolLine(b, focused, opts.Width))
+				sb.WriteString(ToolLine(b, opts.Width))
 			}
 			sb.WriteString("\n")
 		}
