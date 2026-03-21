@@ -96,7 +96,7 @@ func ToolLine(tc session.ToolCall, width int) string {
 
 	args := extractArgs(tc.Input)
 	name := styleToolName.Render(tc.Name)
-	argsStr := styleDim.Render("(" + args + ")")
+	argsStr := "(" + args + ")"
 	return bullet + " " + name + argsStr
 }
 

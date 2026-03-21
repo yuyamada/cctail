@@ -45,7 +45,7 @@ func dump(sessionPath string) error {
 		return fmt.Errorf("open %s: %w", sessionPath, err)
 	}
 	defer f.Close()
-	messages, err := session.ParseAll(f)
+	messages, _, err := session.ParseAll(f)
 	if err != nil {
 		return fmt.Errorf("parse: %w", err)
 	}
@@ -94,7 +94,7 @@ func run(sessionPath string) (done bool, err error) {
 	if err != nil {
 		return true, fmt.Errorf("open %s: %w", sessionPath, err)
 	}
-	messages, err := session.ParseAll(f)
+	messages, parser, err := session.ParseAll(f)
 	f.Close()
 	if err != nil {
 		return true, fmt.Errorf("parse: %w", err)
@@ -125,8 +125,9 @@ func run(sessionPath string) (done bool, err error) {
 	}
 
 	// Feed new lines from the watcher into the program.
+	// Reuse the parser from ParseAll so pendingTools state carries over,
+	// allowing tool_results that arrive just after startup to match correctly.
 	go func() {
-		parser := session.NewParser()
 		for line := range watcher.Lines() {
 			msg, isToolResult, err := parser.ParseLine(line)
 			if err != nil {

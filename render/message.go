@@ -9,8 +9,6 @@ import (
 )
 
 var (
-	stylePromptMarker = lipgloss.NewStyle().Foreground(lipgloss.Color("246"))
-	styleTag          = lipgloss.NewStyle().Foreground(lipgloss.Color("243"))
 	styleCodeBlock    = lipgloss.NewStyle().Foreground(lipgloss.Color("153")).Background(lipgloss.Color("234")).PaddingLeft(1).PaddingRight(1)
 	styleCodeBorder   = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 	styleInlineCode   = lipgloss.NewStyle().Foreground(lipgloss.Color("153"))
@@ -20,7 +18,6 @@ var (
 	styleBold         = lipgloss.NewStyle().Bold(true)
 	styleItalic       = lipgloss.NewStyle().Italic(true)
 
-	reTag        = regexp.MustCompile(`</?[a-zA-Z][a-zA-Z0-9_:-]*(?:\s[^>]*)?>`)
 	reCodeFence  = regexp.MustCompile("(?s)```[^\n]*\n(.*?)```")
 	reInlineCode = regexp.MustCompile("`([^`]+)`")
 	reBold       = regexp.MustCompile(`\*\*(.+?)\*\*|__(.+?)__`)
@@ -31,13 +28,6 @@ var (
 type Options struct {
 	Width         int
 	ExpandedTools map[string]bool // set of tool call IDs that are expanded
-}
-
-// highlightTags applies a muted color to XML-like tags in text.
-func highlightTags(text string) string {
-	return reTag.ReplaceAllStringFunc(text, func(tag string) string {
-		return styleTag.Render(tag)
-	})
 }
 
 // RenderMarkdown applies basic terminal markdown formatting to assistant text.
@@ -119,23 +109,49 @@ func renderMarkdownLine(line string, width int) string {
 	return line
 }
 
-// UserText renders a user text block with ❯ prefix, gray background, and tag highlighting.
+// userPromptMarker is the ❯ prefix with fg color 239, resetting only the
+// foreground (\x1b[39m) so the outer background style persists after it.
+const userPromptMarker = "\x1b[38;5;239m❯\x1b[39m"
+
+// UserText renders a user text block with ❯ prefix and subtle background.
+// Each line is rendered individually to avoid trailing reset codes appearing
+// as a separate viewport line.
 func UserText(text string, width int) string {
-	text = highlightTags(text)
 	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		if i == 0 {
-			lines[i] = stylePromptMarker.Render("❯") + " " + line
-		} else {
-			lines[i] = "  " + line
-		}
-	}
-	joined := strings.Join(lines, "\n")
 	style := lipgloss.NewStyle().Background(lipgloss.Color("237"))
 	if width > 0 {
 		style = style.Width(width)
 	}
-	return style.Render(joined)
+	for i, line := range lines {
+		if i == 0 {
+			lines[i] = style.Render(userPromptMarker + " " + line)
+		} else {
+			lines[i] = style.Render("  " + line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// AssistantText renders an assistant text block with ● prefix and 2-space indent.
+func AssistantText(text string, width int) string {
+	innerWidth := width
+	if width > 2 {
+		innerWidth = width - 2
+	}
+	rendered := RenderMarkdown(text, innerWidth)
+	lines := strings.Split(rendered, "\n")
+	var sb strings.Builder
+	for i, line := range lines {
+		if i == 0 {
+			sb.WriteString("● " + line)
+		} else {
+			sb.WriteString("  " + line)
+		}
+		if i < len(lines)-1 {
+			sb.WriteByte('\n')
+		}
+	}
+	return sb.String()
 }
 
 // SkillLine renders a collapsed skill injection as a single line.
@@ -173,7 +189,7 @@ func Message(msg session.Message, opts Options) string {
 				sb.WriteString(UserText(b.Text, opts.Width))
 				sb.WriteString("\n")
 			} else {
-				sb.WriteString(RenderMarkdown(b.Text, opts.Width))
+				sb.WriteString(AssistantText(b.Text, opts.Width))
 				sb.WriteString("\n")
 			}
 		case session.ToolCall:

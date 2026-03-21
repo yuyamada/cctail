@@ -187,7 +187,7 @@ func (m *Model) refreshViewport() {
 				if msg.Role == session.RoleUser {
 					addLines(render.UserText(b.Text, m.width)+"\n", "")
 				} else {
-					addLines(render.RenderMarkdown(b.Text, m.width)+"\n", "")
+					addLines(render.AssistantText(b.Text, m.width)+"\n", "")
 				}
 			case session.ToolCall:
 				var rendered string
