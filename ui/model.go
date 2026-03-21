@@ -187,9 +187,12 @@ func (m *Model) refreshViewport() {
 				if msg.Role == session.RoleUser {
 					addLines(render.UserText(b.Text, m.width)+"\n", "")
 				} else {
-					addLines(b.Text+"\n", "")
+					addLines(render.AssistantText(b.Text, m.width)+"\n", "")
 				}
 			case session.ToolCall:
+				if b.Name == "Skill" {
+					break // SkillBlock in the user message already represents this
+				}
 				var rendered string
 				if m.expandedTools[b.ID] {
 					rendered = render.ToolExpanded(b, m.width) + "\n"

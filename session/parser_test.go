@@ -15,7 +15,7 @@ func TestParseSimple(t *testing.T) {
 	}
 	defer f.Close()
 
-	msgs, err := session.ParseAll(f)
+	msgs, _, err := session.ParseAll(f)
 	if err != nil {
 		t.Fatalf("ParseAll error: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestParseWithTools(t *testing.T) {
 	}
 	defer f.Close()
 
-	msgs, err := session.ParseAll(f)
+	msgs, _, err := session.ParseAll(f)
 	if err != nil {
 		t.Fatalf("ParseAll error: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestParseInflightTool(t *testing.T) {
 	}
 	defer f.Close()
 
-	msgs, err := session.ParseAll(f)
+	msgs, _, err := session.ParseAll(f)
 	if err != nil {
 		t.Fatalf("ParseAll error: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestParseTimestamp(t *testing.T) {
 	}
 	defer f.Close()
 
-	msgs, _ := session.ParseAll(f)
+	msgs, _, _ := session.ParseAll(f)
 	want := time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC)
 	if !msgs[0].Timestamp.Equal(want) {
 		t.Errorf("timestamp: want %v, got %v", want, msgs[0].Timestamp)
@@ -134,7 +134,7 @@ func TestParseMalformedLine(t *testing.T) {
 	}
 	defer f.Close()
 
-	msgs, err := session.ParseAll(f)
+	msgs, _, err := session.ParseAll(f)
 	if err != nil {
 		t.Fatalf("ParseAll should not error on malformed lines: %v", err)
 	}

@@ -10,10 +10,10 @@ import (
 )
 
 var (
-	styleBulletOk      = lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
-	styleBulletErr     = lipgloss.NewStyle().Foreground(lipgloss.Color("204"))
+	styleBulletOk      = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
+	styleBulletErr     = lipgloss.NewStyle().Foreground(lipgloss.Color("174"))
 	styleBulletPending = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	styleBulletSkill   = lipgloss.NewStyle().Foreground(lipgloss.Color("39"))
+	styleBulletSkill   = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
 	styleToolName      = lipgloss.NewStyle().Bold(true)
 	styleDim           = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 )
@@ -96,7 +96,7 @@ func ToolLine(tc session.ToolCall, width int) string {
 
 	args := extractArgs(tc.Input)
 	name := styleToolName.Render(tc.Name)
-	argsStr := styleDim.Render("(" + args + ")")
+	argsStr := "(" + args + ")"
 	return bullet + " " + name + argsStr
 }
 

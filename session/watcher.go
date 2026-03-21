@@ -1,7 +1,7 @@
 package session
 
 import (
-	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -152,21 +152,27 @@ func (w *Watcher) readNewLines(startOffset int64) int64 {
 		return startOffset
 	}
 
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return startOffset
+	}
+
 	offset := startOffset
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
-	for scanner.Scan() {
-		line := scanner.Bytes()
-		lineLen := int64(len(line)) + 1 // +1 for the newline
+	for {
+		idx := bytes.IndexByte(data, '\n')
+		if idx < 0 {
+			break // incomplete line — wait for next write event
+		}
+		line := data[:idx]
+		data = data[idx+1:]
+		offset += int64(idx) + 1
 		if len(line) == 0 {
-			offset += lineLen
 			continue
 		}
 		cp := make([]byte, len(line))
 		copy(cp, line)
 		select {
 		case w.lines <- cp:
-			offset += lineLen
 		case <-w.done:
 			return offset
 		}

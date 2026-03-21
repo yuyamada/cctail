@@ -45,11 +45,12 @@ func NewParser() *Parser {
 	return &Parser{pendingTools: make(map[string]*ToolCall)}
 }
 
-// ParseAll reads all lines from r and returns the complete message list.
+// ParseAll reads all lines from r and returns the complete message list and
+// the Parser used, so callers can reuse it for incremental watching.
 // tool_result entries are merged into existing ToolCall.Result fields.
 // Messages that consist solely of tool_result blocks are not emitted as
 // separate Message entries — they update existing ToolCalls in place.
-func ParseAll(r io.Reader) ([]Message, error) {
+func ParseAll(r io.Reader) ([]Message, *Parser, error) {
 	p := NewParser()
 	var messages []Message
 	scanner := bufio.NewScanner(r)
@@ -71,7 +72,7 @@ func ParseAll(r io.Reader) ([]Message, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Post-process: sync ToolCall.Result from pendingTools into emitted messages.
 	// ToolCall values were copied into Message.Blocks at parse time; tool_results
@@ -85,7 +86,7 @@ func ParseAll(r io.Reader) ([]Message, error) {
 			}
 		}
 	}
-	return messages, nil
+	return messages, p, nil
 }
 
 // parseLine parses one JSONL line.

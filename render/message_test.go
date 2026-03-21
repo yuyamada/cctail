@@ -21,8 +21,11 @@ func TestUserText_SingleLine(t *testing.T) {
 
 func TestUserText_MultiLine(t *testing.T) {
 	out := render.UserText("line1\nline2", 0)
-	if !strings.Contains(out, "❯ line1") {
+	if !strings.Contains(out, "❯") {
 		t.Error("missing ❯ prefix on first line")
+	}
+	if !strings.Contains(out, "line1") {
+		t.Error("missing line1 text on first line")
 	}
 	if !strings.Contains(out, "  line2") {
 		t.Error("missing indented second line")
@@ -38,9 +41,9 @@ func TestMessage_AssistantText(t *testing.T) {
 	if !strings.Contains(out, "hello") {
 		t.Errorf("got %q", out)
 	}
-	// No role header
-	if strings.Contains(out, "assistant") || strings.Contains(out, "●") {
-		t.Errorf("unexpected header in %q", out)
+	// No role header text
+	if strings.Contains(out, "assistant") {
+		t.Errorf("unexpected role header in %q", out)
 	}
 }
 

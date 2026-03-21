@@ -9,17 +9,15 @@ import (
 )
 
 var (
-	stylePromptMarker = lipgloss.NewStyle().Foreground(lipgloss.Color("246"))
-	styleTag          = lipgloss.NewStyle().Foreground(lipgloss.Color("243"))
-	styleCodeBlock    = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Background(lipgloss.Color("236"))
-	styleInlineCode   = lipgloss.NewStyle().Foreground(lipgloss.Color("178"))
+	styleCodeBlock    = lipgloss.NewStyle().Foreground(lipgloss.Color("153")).Background(lipgloss.Color("234")).PaddingLeft(1).PaddingRight(1)
+	styleCodeBorder   = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	styleInlineCode   = lipgloss.NewStyle().Foreground(lipgloss.Color("153"))
 	styleHeader1      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
 	styleHeader2      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("252"))
 	styleHeader3      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("249"))
 	styleBold         = lipgloss.NewStyle().Bold(true)
 	styleItalic       = lipgloss.NewStyle().Italic(true)
 
-	reTag        = regexp.MustCompile(`</?[a-zA-Z][a-zA-Z0-9_:-]*(?:\s[^>]*)?>`)
 	reCodeFence  = regexp.MustCompile("(?s)```[^\n]*\n(.*?)```")
 	reInlineCode = regexp.MustCompile("`([^`]+)`")
 	reBold       = regexp.MustCompile(`\*\*(.+?)\*\*|__(.+?)__`)
@@ -32,16 +30,9 @@ type Options struct {
 	ExpandedTools map[string]bool // set of tool call IDs that are expanded
 }
 
-// highlightTags applies a muted color to XML-like tags in text.
-func highlightTags(text string) string {
-	return reTag.ReplaceAllStringFunc(text, func(tag string) string {
-		return styleTag.Render(tag)
-	})
-}
-
-// renderMarkdown applies basic terminal markdown formatting to assistant text.
+// RenderMarkdown applies basic terminal markdown formatting to assistant text.
 // It handles fenced code blocks, headers, bold, italic, and inline code.
-func renderMarkdown(text string, width int) string {
+func RenderMarkdown(text string, width int) string {
 	// Split on fenced code blocks to process them separately.
 	parts := reCodeFence.Split(text, -1)
 	matches := reCodeFence.FindAllStringSubmatch(text, -1)
@@ -57,12 +48,9 @@ func renderMarkdown(text string, width int) string {
 		// Insert the code block if one follows this part.
 		if i < len(matches) {
 			code := strings.TrimRight(matches[i][1], "\n")
-			codeStyle := styleCodeBlock
-			if width > 0 {
-				codeStyle = codeStyle.Width(width)
-			}
+			border := styleCodeBorder.Render("│")
 			for _, codeLine := range strings.Split(code, "\n") {
-				sb.WriteString(codeStyle.Render(codeLine))
+				sb.WriteString(border + " " + styleCodeBlock.Render(codeLine))
 				sb.WriteByte('\n')
 			}
 		}
@@ -72,6 +60,14 @@ func renderMarkdown(text string, width int) string {
 
 // renderMarkdownLine applies formatting to a single non-code line.
 func renderMarkdownLine(line string, width int) string {
+	// Horizontal rule.
+	if strings.TrimSpace(line) == "---" || strings.TrimSpace(line) == "***" {
+		n := width
+		if n <= 0 {
+			n = 40
+		}
+		return styleDim.Render(strings.Repeat("─", n))
+	}
 	// Headers.
 	if strings.HasPrefix(line, "### ") {
 		return styleHeader3.Render(line[4:])
@@ -113,29 +109,55 @@ func renderMarkdownLine(line string, width int) string {
 	return line
 }
 
-// UserText renders a user text block with ❯ prefix, gray background, and tag highlighting.
+// userPromptMarker is the ❯ prefix with fg color 239, resetting only the
+// foreground (\x1b[39m) so the outer background style persists after it.
+const userPromptMarker = "\x1b[38;5;239m❯\x1b[39m"
+
+// UserText renders a user text block with ❯ prefix and subtle background.
+// Each line is rendered individually to avoid trailing reset codes appearing
+// as a separate viewport line.
 func UserText(text string, width int) string {
-	text = highlightTags(text)
 	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		if i == 0 {
-			lines[i] = stylePromptMarker.Render("❯") + " " + line
-		} else {
-			lines[i] = "  " + line
-		}
-	}
-	joined := strings.Join(lines, "\n")
 	style := lipgloss.NewStyle().Background(lipgloss.Color("237"))
 	if width > 0 {
 		style = style.Width(width)
 	}
-	return style.Render(joined)
+	for i, line := range lines {
+		if i == 0 {
+			lines[i] = style.Render(userPromptMarker + " " + line)
+		} else {
+			lines[i] = style.Render("  " + line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// AssistantText renders an assistant text block with ● prefix and 2-space indent.
+func AssistantText(text string, width int) string {
+	innerWidth := width
+	if width > 2 {
+		innerWidth = width - 2
+	}
+	rendered := RenderMarkdown(text, innerWidth)
+	lines := strings.Split(rendered, "\n")
+	var sb strings.Builder
+	for i, line := range lines {
+		if i == 0 {
+			sb.WriteString("● " + line)
+		} else {
+			sb.WriteString("  " + line)
+		}
+		if i < len(lines)-1 {
+			sb.WriteByte('\n')
+		}
+	}
+	return sb.String()
 }
 
 // SkillLine renders a collapsed skill injection as a single line.
 func SkillLine(sk session.SkillBlock) string {
 	bullet := styleBulletSkill.Render("⏺")
-	name := styleToolName.Render("Skill") + styleDim.Render("("+sk.Name+")")
+	name := styleToolName.Render("Skill") + "("+sk.Name+")"
 	return bullet + " " + name
 }
 
@@ -167,10 +189,13 @@ func Message(msg session.Message, opts Options) string {
 				sb.WriteString(UserText(b.Text, opts.Width))
 				sb.WriteString("\n")
 			} else {
-				sb.WriteString(renderMarkdown(b.Text, opts.Width))
+				sb.WriteString(AssistantText(b.Text, opts.Width))
 				sb.WriteString("\n")
 			}
 		case session.ToolCall:
+			if b.Name == "Skill" {
+				break // SkillBlock in the user message already represents this
+			}
 			if opts.ExpandedTools[b.ID] {
 				sb.WriteString(ToolExpanded(b, opts.Width))
 			} else {
