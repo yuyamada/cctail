@@ -10,9 +10,10 @@ import (
 )
 
 var (
-	styleBulletOk      = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
-	styleBulletErr     = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	styleBulletOk      = lipgloss.NewStyle().Foreground(lipgloss.Color("10"))
+	styleBulletErr     = lipgloss.NewStyle().Foreground(lipgloss.Color("204"))
 	styleBulletPending = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+	styleBulletSkill   = lipgloss.NewStyle().Foreground(lipgloss.Color("39"))
 	styleToolName      = lipgloss.NewStyle().Bold(true)
 	styleDim           = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 )
@@ -109,9 +110,13 @@ func ToolExpanded(tc session.ToolCall, width int) string {
 	content := strings.TrimRight(tc.Result.Content, "\n")
 	var sb strings.Builder
 	sb.WriteString(header)
-	for _, line := range strings.Split(content, "\n") {
+	for i, line := range strings.Split(content, "\n") {
 		sb.WriteString("\n")
-		sb.WriteString(styleDim.Render("│ ") + line)
+		if i == 0 {
+			sb.WriteString("  " + styleDim.Render("⎿") + "  " + line)
+		} else {
+			sb.WriteString("     " + line)
+		}
 	}
 	return sb.String()
 }

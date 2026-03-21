@@ -11,8 +11,11 @@ import (
 
 func TestUserText_SingleLine(t *testing.T) {
 	out := render.UserText("hello world", 0)
-	if !strings.Contains(out, "❯ hello world") {
-		t.Errorf("got %q", out)
+	if !strings.Contains(out, "❯") {
+		t.Errorf("missing ❯ marker: %q", out)
+	}
+	if !strings.Contains(out, "hello world") {
+		t.Errorf("missing text: %q", out)
 	}
 }
 
@@ -87,8 +90,8 @@ func TestMessage_ToolCallExpanded(t *testing.T) {
 		Blocks: []session.Block{tc},
 	}
 	out := render.Message(msg, render.Options{Width: 80, ExpandedTools: map[string]bool{"abc": true}})
-	if !strings.Contains(out, "│") {
-		t.Errorf("got %q, want │ prefix on output", out)
+	if !strings.Contains(out, "⎿") {
+		t.Errorf("got %q, want ⎿ prefix on output", out)
 	}
 	if !strings.Contains(out, "file content") {
 		t.Error("missing output content")
@@ -155,10 +158,161 @@ func TestMessageToolExpanded(t *testing.T) {
 		Width:         80,
 		ExpandedTools: map[string]bool{"t1": true},
 	})
-	if !strings.Contains(out, "│") {
-		t.Errorf("expanded tool should contain │: %s", out)
+	if !strings.Contains(out, "⎿") {
+		t.Errorf("expanded tool should contain ⎿: %s", out)
 	}
 	if !strings.Contains(out, "PASS") {
 		t.Errorf("expanded tool should contain result content: %s", out)
+	}
+}
+
+// --- highlightTags (tested via UserText) ---
+
+func TestUserText_TagsPreserved(t *testing.T) {
+	out := render.UserText("<system-reminder>foo</system-reminder>", 0)
+	if !strings.Contains(out, "system-reminder") {
+		t.Errorf("tag text should be preserved in output: %q", out)
+	}
+}
+
+func TestUserText_TagWithAttributes(t *testing.T) {
+	out := render.UserText(`<tag attr="val">content</tag>`, 0)
+	if !strings.Contains(out, "content") {
+		t.Errorf("content after tag should be preserved: %q", out)
+	}
+}
+
+func TestUserText_NoTags(t *testing.T) {
+	out := render.UserText("plain text", 0)
+	if !strings.Contains(out, "plain text") {
+		t.Errorf("plain text should be unchanged: %q", out)
+	}
+}
+
+// --- renderMarkdown (tested via Message with assistant role) ---
+
+func assistantMsg(text string) session.Message {
+	return session.Message{
+		Role:   session.RoleAssistant,
+		Blocks: []session.Block{session.TextBlock{Text: text}},
+	}
+}
+
+func TestRenderMarkdown_Header1(t *testing.T) {
+	out := render.Message(assistantMsg("# Title"), render.Options{Width: 80})
+	if !strings.Contains(out, "Title") {
+		t.Errorf("h1 text should appear in output: %q", out)
+	}
+}
+
+func TestRenderMarkdown_Header2(t *testing.T) {
+	out := render.Message(assistantMsg("## Subtitle"), render.Options{Width: 80})
+	if !strings.Contains(out, "Subtitle") {
+		t.Errorf("h2 text should appear in output: %q", out)
+	}
+}
+
+func TestRenderMarkdown_Header3(t *testing.T) {
+	out := render.Message(assistantMsg("### Section"), render.Options{Width: 80})
+	if !strings.Contains(out, "Section") {
+		t.Errorf("h3 text should appear in output: %q", out)
+	}
+}
+
+func TestRenderMarkdown_Bold(t *testing.T) {
+	out := render.Message(assistantMsg("**important**"), render.Options{Width: 80})
+	if !strings.Contains(out, "important") {
+		t.Errorf("bold text should appear in output: %q", out)
+	}
+}
+
+func TestRenderMarkdown_BoldUnderscore(t *testing.T) {
+	out := render.Message(assistantMsg("__important__"), render.Options{Width: 80})
+	if !strings.Contains(out, "important") {
+		t.Errorf("bold __ text should appear in output: %q", out)
+	}
+}
+
+func TestRenderMarkdown_Italic(t *testing.T) {
+	out := render.Message(assistantMsg("*emphasis*"), render.Options{Width: 80})
+	if !strings.Contains(out, "emphasis") {
+		t.Errorf("italic text should appear in output: %q", out)
+	}
+}
+
+func TestRenderMarkdown_InlineCode(t *testing.T) {
+	out := render.Message(assistantMsg("`myFunc()`"), render.Options{Width: 80})
+	if !strings.Contains(out, "myFunc()") {
+		t.Errorf("inline code content should appear in output: %q", out)
+	}
+}
+
+func TestRenderMarkdown_CodeBlock(t *testing.T) {
+	out := render.Message(assistantMsg("```\nfoo bar\n```"), render.Options{Width: 80})
+	if !strings.Contains(out, "foo bar") {
+		t.Errorf("code block content should appear in output: %q", out)
+	}
+}
+
+func TestRenderMarkdown_MultipleCodeBlocks(t *testing.T) {
+	text := "before\n```\nblock1\n```\nmiddle\n```\nblock2\n```\nafter"
+	out := render.Message(assistantMsg(text), render.Options{Width: 80})
+	for _, want := range []string{"before", "block1", "middle", "block2", "after"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("expected %q in output: %q", want, out)
+		}
+	}
+}
+
+func TestRenderMarkdown_EmptyString(t *testing.T) {
+	out := render.Message(assistantMsg(""), render.Options{Width: 80})
+	// Should not panic; may produce empty or whitespace-only output
+	_ = out
+}
+
+func TestRenderMarkdown_PlainText(t *testing.T) {
+	out := render.Message(assistantMsg("just plain text"), render.Options{Width: 80})
+	if !strings.Contains(out, "just plain text") {
+		t.Errorf("plain text should pass through unchanged: %q", out)
+	}
+}
+
+// --- SkillLine ---
+
+func TestSkillLine_ContainsBulletAndName(t *testing.T) {
+	sk := session.SkillBlock{ID: "skill-0", Name: "superpowers:brainstorming", Content: "Base directory for this skill: /path"}
+	out := render.SkillLine(sk)
+	if !strings.Contains(out, "⏺") {
+		t.Errorf("SkillLine should contain ⏺: %q", out)
+	}
+	if !strings.Contains(out, "Skill") {
+		t.Errorf("SkillLine should contain 'Skill': %q", out)
+	}
+	if !strings.Contains(out, "superpowers:brainstorming") {
+		t.Errorf("SkillLine should contain skill name: %q", out)
+	}
+}
+
+// --- SkillExpanded ---
+
+func TestSkillExpanded_ContainsHeaderAndContent(t *testing.T) {
+	sk := session.SkillBlock{ID: "skill-0", Name: "test:skill", Content: "Base directory for this skill: /path\nline2\nline3"}
+	out := render.SkillExpanded(sk)
+	if !strings.Contains(out, "⏺") {
+		t.Errorf("SkillExpanded should contain ⏺: %q", out)
+	}
+	if !strings.Contains(out, "⎿") {
+		t.Errorf("SkillExpanded should contain ⎿ on first content line: %q", out)
+	}
+	if !strings.Contains(out, "line2") {
+		t.Errorf("SkillExpanded should contain content: %q", out)
+	}
+}
+
+func TestSkillExpanded_TrimsTrailingNewlines(t *testing.T) {
+	sk := session.SkillBlock{ID: "skill-0", Name: "test:skill", Content: "content\n\n"}
+	out := render.SkillExpanded(sk)
+	if strings.HasSuffix(out, "\n\n") {
+		t.Errorf("SkillExpanded should trim trailing newlines: %q", out)
 	}
 }

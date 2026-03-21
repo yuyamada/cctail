@@ -50,7 +50,7 @@ type Model struct {
 
 // NewModel creates a Model with follow mode on and no messages.
 func NewModel(cfg Config) Model {
-	vp := viewport.New(cfg.Width, cfg.Height-3)
+	vp := viewport.New(cfg.Width, cfg.Height-2)
 	return Model{
 		cfg:        cfg,
 		followMode: true,
@@ -85,7 +85,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.viewport.Width = msg.Width
-		m.viewport.Height = msg.Height - 3
+		m.viewport.Height = msg.Height - 2
 		m.refreshViewport()
 
 	case NewLineMsg:
@@ -111,7 +111,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.MouseMsg:
 		if msg.Type == tea.MouseLeft {
-			absLine := m.viewport.YOffset + msg.Y - 1 // -1 for header row
+			absLine := m.viewport.YOffset + msg.Y
 			if absLine >= 0 && absLine < len(m.lineMap) {
 				m.toggleExpand(m.lineMap[absLine])
 			}
@@ -149,31 +149,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
-	header := m.renderHeader()
 	footer := m.renderFooter()
-	return lipgloss.JoinVertical(lipgloss.Left, header, m.viewport.View(), footer)
-}
-
-func (m Model) renderHeader() string {
-	sid := m.cfg.SessionInfo.ShortID
-	project := m.cfg.SessionInfo.ProjectName
-	if project == "" {
-		project = sid
-	}
-	parts := " cctail  │  session: " + sid + "  │  " + project
-	if m.followMode {
-		parts += "  │  [FOLLOW]"
-	}
-	if m.statusLabel != "" {
-		parts += "  │  [" + m.statusLabel + "]"
-	}
-	return lipgloss.NewStyle().Bold(true).Render(parts)
+	return lipgloss.JoinVertical(lipgloss.Left, m.viewport.View(), footer)
 }
 
 func (m Model) renderFooter() string {
-	return lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(
-		"  j/k:scroll  click:expand  f:follow  s:session  q:quit",
-	)
+	sid := m.cfg.SessionInfo.ShortID
+	parts := "  [" + sid + "]  j/k:scroll  click:expand  f:follow  s:session  q:quit"
+	if m.followMode {
+		parts += "  [FOLLOW]"
+	}
+	if m.statusLabel != "" {
+		parts += "  [" + m.statusLabel + "]"
+	}
+	return lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(parts)
 }
 
 func (m *Model) refreshViewport() {
@@ -206,6 +195,14 @@ func (m *Model) refreshViewport() {
 					rendered = render.ToolExpanded(b, m.width) + "\n"
 				} else {
 					rendered = render.ToolLine(b, m.width) + "\n"
+				}
+				addLines(rendered, b.ID)
+			case session.SkillBlock:
+				var rendered string
+				if m.expandedTools[b.ID] {
+					rendered = render.SkillExpanded(b) + "\n"
+				} else {
+					rendered = render.SkillLine(b) + "\n"
 				}
 				addLines(rendered, b.ID)
 			}
