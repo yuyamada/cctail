@@ -34,7 +34,8 @@ type rawBlock struct {
 
 // Parser incrementally parses JSONL lines and maintains ToolUse/ToolResult pairing state.
 type Parser struct {
-	pendingTools map[string]*ToolCall // keyed by tool_use_id
+	pendingTools    map[string]*ToolCall // keyed by tool_use_id
+	lastUpdatedTool *ToolCall
 }
 
 // NewParser creates a new Parser.
@@ -163,6 +164,7 @@ func (p *Parser) parseContent(raw json.RawMessage) ([]Block, bool, error) {
 			}
 			if tc, ok := p.pendingTools[rb.ToolUseID]; ok {
 				tc.Result = &ToolResult{Content: content, IsError: rb.IsError}
+				p.lastUpdatedTool = tc
 			}
 		}
 	}
@@ -174,5 +176,12 @@ func (p *Parser) parseContent(raw json.RawMessage) ([]Block, bool, error) {
 // ParseLine parses a single JSONL line and returns the parsed message.
 // Returns isToolResult=true if the line should not produce a new Message entry.
 func (p *Parser) ParseLine(line []byte) (Message, bool, error) {
+	p.lastUpdatedTool = nil
 	return p.parseLine(line)
+}
+
+// LastUpdatedTool returns the most recently updated ToolCall after a ParseLine
+// call that processed a tool_result, or nil if no tool_result was processed.
+func (p *Parser) LastUpdatedTool() *ToolCall {
+	return p.lastUpdatedTool
 }

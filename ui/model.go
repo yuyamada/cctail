@@ -15,9 +15,11 @@ type NewLineMsg struct {
 	Message session.Message
 }
 
-// ToolResultMsg signals that an in-flight ToolCall has received its result
-// and the viewport content should be refreshed.
-type ToolResultMsg struct{}
+// ToolResultMsg signals that an in-flight ToolCall has received its result.
+// UpdatedToolCall contains the completed ToolCall with Result populated.
+type ToolResultMsg struct {
+	UpdatedToolCall session.ToolCall
+}
 
 // StatusMsg updates the header status label (e.g., "[polling]", "[file removed]").
 type StatusMsg struct {
@@ -44,6 +46,7 @@ type Model struct {
 	keys          KeyMap
 	width         int
 	height        int
+	switchSession bool
 }
 
 type toolRef struct {
@@ -72,6 +75,9 @@ func NewModel(cfg Config) Model {
 
 // FollowMode reports whether follow mode is active.
 func (m Model) FollowMode() bool { return m.followMode }
+
+// SwitchSession reports whether the model quit via the 's' key (session switch).
+func (m Model) SwitchSession() bool { return m.switchSession }
 
 // FocusedToolID returns the ID of the currently focused ToolCall, or "".
 func (m Model) FocusedToolID() string {
@@ -116,6 +122,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case ToolResultMsg:
+		if msg.UpdatedToolCall.ID != "" {
+			for i, smsg := range m.messages {
+				for j, b := range smsg.Blocks {
+					if tc, ok := b.(session.ToolCall); ok && tc.ID == msg.UpdatedToolCall.ID {
+						m.messages[i].Blocks[j] = msg.UpdatedToolCall
+					}
+				}
+			}
+		}
 		m.refreshViewport()
 
 	case StatusMsg:
@@ -145,6 +160,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.Type == tea.KeyEnter:
 			m.toggleExpand()
 		case msg.String() == "s":
+			m.switchSession = true
 			return m, tea.Quit
 		case msg.String() == "q" || msg.Type == tea.KeyCtrlC:
 			return m, tea.Quit

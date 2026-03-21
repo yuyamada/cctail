@@ -104,7 +104,9 @@ func run(sessionPath string) (done bool, err error) {
 				continue
 			}
 			if isToolResult {
-				p.Send(ui.ToolResultMsg{})
+				if tc := parser.LastUpdatedTool(); tc != nil {
+					p.Send(ui.ToolResultMsg{UpdatedToolCall: *tc})
+				}
 			} else {
 				p.Send(ui.NewLineMsg{Message: msg})
 			}
@@ -118,19 +120,14 @@ func run(sessionPath string) (done bool, err error) {
 		}
 	}()
 
-	_, err = p.Run()
+	final, err := p.Run()
 	if err != nil {
 		return true, err
 	}
 
-	// Both 'q' and 's' call tea.Quit. We can't distinguish them here without
-	// adding a SwitchSession flag to the model. For now:
-	// - If an explicit path was given on the CLI, any quit means done=true.
-	// - Otherwise, always re-show picker (done=false) so 's' works correctly.
-	//   The cost is that 'q' also re-shows the picker, but the user can quit
-	//   from the picker with 'q'.
-	if len(os.Args) > 1 {
-		return true, nil
+	// Determine whether to re-show the picker based on what caused the quit.
+	if fm, ok := final.(ui.Model); ok && fm.SwitchSession() {
+		return false, nil // 's' was pressed — re-show picker
 	}
-	return false, nil
+	return true, nil // 'q' or ctrl+c — done
 }
