@@ -16,6 +16,14 @@ var (
 	styleBox     = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1)
 )
 
+// truncateName truncates s to at most n visible characters, appending "…" if cut.
+func truncateName(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n-1] + "…"
+}
+
 // ToolLine renders a single collapsed (or in-flight) tool call line.
 // focused applies a background highlight when true.
 func ToolLine(tc session.ToolCall, focused bool, width int) string {
@@ -32,7 +40,7 @@ func ToolLine(tc session.ToolCall, focused bool, width int) string {
 		badge = styleOk.Render("[ok]")
 	}
 
-	line := fmt.Sprintf("  %s %-12s %s", icon, tc.Name, badge)
+	line := fmt.Sprintf("  %s %-12s %s", icon, truncateName(tc.Name, 12), badge)
 	if focused {
 		line = styleFocused.Width(width).Render(line)
 	}
@@ -50,8 +58,11 @@ func ToolExpanded(tc session.ToolCall, width int) string {
 		}
 	}
 
-	header := fmt.Sprintf("  ▼ %-12s %s", tc.Name, badge)
+	header := fmt.Sprintf("  ▼ %-12s %s", truncateName(tc.Name, 12), badge)
 	if tc.Result == nil {
+		return header
+	}
+	if width < 20 {
 		return header
 	}
 

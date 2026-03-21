@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -13,11 +15,12 @@ import (
 // Watcher tails a JSONL file and emits new lines on the Lines() channel.
 // Status events (e.g., "file removed", "polling") are sent on the Status() channel.
 type Watcher struct {
-	path    string
-	lines   chan []byte
-	status  chan string
-	done    chan struct{}
-	polling bool
+	path      string
+	lines     chan []byte
+	status    chan string
+	done      chan struct{}
+	closeOnce sync.Once
+	polling   atomic.Bool
 }
 
 // NewWatcher opens path, seeks to the end, and starts watching for new lines.
@@ -42,14 +45,14 @@ func NewWatcher(path string) (*Watcher, error) {
 	}
 
 	if os.Getenv("CCTAIL_FORCE_POLL") == "1" {
-		w.polling = true
+		w.polling.Store(true)
 		go w.pollLoop(offset)
 		return w, nil
 	}
 
 	fsw, err := fsnotify.NewWatcher()
 	if err != nil || fsw.Add(path) != nil {
-		w.polling = true
+		w.polling.Store(true)
 		go w.pollLoop(offset)
 		return w, nil
 	}
@@ -65,10 +68,12 @@ func (w *Watcher) Lines() <-chan []byte { return w.lines }
 func (w *Watcher) Status() <-chan string { return w.status }
 
 // Close stops the watcher.
-func (w *Watcher) Close() { close(w.done) }
+func (w *Watcher) Close() {
+	w.closeOnce.Do(func() { close(w.done) })
+}
 
 // IsPolling reports whether the watcher is in polling mode.
-func (w *Watcher) IsPolling() bool { return w.polling }
+func (w *Watcher) IsPolling() bool { return w.polling.Load() }
 
 func (w *Watcher) fsnotifyLoop(fsw *fsnotify.Watcher, startOffset int64) {
 	defer fsw.Close()
@@ -89,9 +94,10 @@ func (w *Watcher) fsnotifyLoop(fsw *fsnotify.Watcher, startOffset int64) {
 				case w.status <- "file removed":
 				default:
 				}
+				return
 			}
 		case <-fsw.Errors:
-			w.polling = true
+			w.polling.Store(true)
 			go w.pollLoop(offset)
 			return
 		}
