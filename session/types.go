@@ -35,11 +35,10 @@ func (t TextBlock) blockType() string { return "text" }
 // ToolCall pairs a tool_use with its (possibly pending) tool_result.
 // Result is nil when the tool call is in-flight.
 type ToolCall struct {
-	ID       string
-	Name     string
-	Input    json.RawMessage
-	Result   *ToolResult // nil = in-flight
-	Expanded bool        // UI state: output visible
+	ID     string
+	Name   string
+	Input  json.RawMessage
+	Result *ToolResult // nil = in-flight
 }
 
 func (t ToolCall) blockType() string { return "tool_call" }
