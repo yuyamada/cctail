@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+// ActiveThreshold is how recently a session must have been modified to be
+// considered active (shown with the "(active)" label in the picker).
+const ActiveThreshold = 5 * time.Minute
+
 // EncodeProjectPath converts an absolute filesystem path to the directory name
 // Claude Code uses under ~/.claude/projects/.
 // Algorithm: replace every "/" with "-". The leading "-" from the root "/"
@@ -53,8 +57,12 @@ func DiscoverInDir(dir string) ([]SessionInfo, error) {
 		if len(stem) > 7 {
 			shortID = stem[:7]
 		}
-		active := time.Since(info.ModTime()) < 5*time.Minute
-		msgCount := countMessages(filepath.Join(dir, e.Name()))
+		active := time.Since(info.ModTime()) < ActiveThreshold
+		msgCount, err := countMessages(filepath.Join(dir, e.Name()))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cctail: count messages %s: %v\n", e.Name(), err)
+			continue
+		}
 
 		sessions = append(sessions, SessionInfo{
 			Path:         filepath.Join(dir, e.Name()),
@@ -73,10 +81,10 @@ func DiscoverInDir(dir string) ([]SessionInfo, error) {
 }
 
 // countMessages returns the number of non-empty lines in the file.
-func countMessages(path string) int {
+func countMessages(path string) (int, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	defer f.Close()
 	scanner := bufio.NewScanner(f)
@@ -86,7 +94,7 @@ func countMessages(path string) int {
 			n++
 		}
 	}
-	return n
+	return n, scanner.Err()
 }
 
 // Discover finds sessions for the current working directory.
