@@ -11,9 +11,9 @@ import (
 
 func newTC(name string, result *session.ToolResult) session.ToolCall {
 	return session.ToolCall{
-		ID:    "t1",
-		Name:  name,
-		Input: json.RawMessage(`{"command":"go test"}`),
+		ID:     "t1",
+		Name:   name,
+		Input:  json.RawMessage(`{"command":"go test"}`),
 		Result: result,
 	}
 }
