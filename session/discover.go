@@ -2,7 +2,9 @@ package session
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -39,9 +41,8 @@ func DiscoverInDir(dir string) ([]SessionInfo, error) {
 	}
 
 	// Derive project name from the encoded directory name.
-	encoded := filepath.Base(dir)
-	parts := strings.Split(encoded, "-")
-	projectName := parts[len(parts)-1]
+	decoded := strings.ReplaceAll(filepath.Base(dir), "-", "/")
+	projectName := filepath.Base(decoded)
 
 	var sessions []SessionInfo
 	for _, e := range entries {
@@ -88,6 +89,7 @@ func countMessages(path string) (int, error) {
 	}
 	defer f.Close()
 	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 1024*1024), 1024*1024)
 	n := 0
 	for scanner.Scan() {
 		if len(scanner.Bytes()) > 0 {
@@ -101,8 +103,11 @@ func countMessages(path string) (int, error) {
 // Returns an empty slice (not an error) when no sessions exist.
 func Discover(cwd string) ([]SessionInfo, error) {
 	dir := ProjectDir(cwd)
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		return nil, nil
+	if _, err := os.Stat(dir); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	return DiscoverInDir(dir)
 }
