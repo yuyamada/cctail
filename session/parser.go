@@ -132,6 +132,11 @@ func (p *Parser) parseContent(raw json.RawMessage) ([]Block, bool, error) {
 		if err := json.Unmarshal(raw, &s); err != nil {
 			return nil, false, err
 		}
+		// Compaction summary injected by Claude Code when context is compressed.
+		// It starts with this sentinel and is not real user input — skip it.
+		if strings.HasPrefix(s, "This session is being continued from a previous conversation") {
+			return nil, false, nil
+		}
 		if strings.HasPrefix(s, "Base directory for this skill:") {
 			id := fmt.Sprintf("skill-%d", p.skillCount)
 			p.skillCount++
