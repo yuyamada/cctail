@@ -82,14 +82,16 @@ func (m *Model) LoadMessages(msgs []session.Message) {
 
 // AddMessage appends a single message incrementally (O(1)) without a full rebuild.
 func (m *Model) AddMessage(msg session.Message) {
-	sep := ""
-	if len(m.messages) > 0 {
-		sep = "\n"
-		m.lineMap = append(m.lineMap, "")
-	}
 	m.messages = append(m.messages, msg)
 	c, lines := m.renderMessageBlocks(msg)
-	m.content += sep + c
+	if c == "" {
+		return // no renderable blocks (e.g. thinking-only); skip separator too
+	}
+	if m.content != "" {
+		m.content += "\n"
+		m.lineMap = append(m.lineMap, "")
+	}
+	m.content += c
 	m.lineMap = append(m.lineMap, lines...)
 	m.viewport.SetContent(m.content)
 }
@@ -228,12 +230,17 @@ func (m *Model) refreshViewport() {
 	var sb strings.Builder
 	var lineMap []string
 
-	for msgIdx, msg := range m.messages {
-		if msgIdx > 0 {
+	first := true
+	for _, msg := range m.messages {
+		c, lines := m.renderMessageBlocks(msg)
+		if c == "" {
+			continue // skip messages with no renderable blocks (e.g. thinking-only)
+		}
+		if !first {
 			sb.WriteString("\n")
 			lineMap = append(lineMap, "")
 		}
-		c, lines := m.renderMessageBlocks(msg)
+		first = false
 		sb.WriteString(c)
 		lineMap = append(lineMap, lines...)
 	}

@@ -117,7 +117,7 @@ const userPromptMarker = "\x1b[38;5;239m❯\x1b[39m"
 // Each line is rendered individually to avoid trailing reset codes appearing
 // as a separate viewport line.
 func UserText(text string, width int) string {
-	lines := strings.Split(text, "\n")
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	style := lipgloss.NewStyle().Background(lipgloss.Color("237"))
 	if width > 1 {
 		style = style.Width(width - 1) // -1 prevents trailing reset from overflowing to next terminal row
