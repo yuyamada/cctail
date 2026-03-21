@@ -10,7 +10,6 @@ import (
 // Options controls how a message is rendered.
 type Options struct {
 	Width         int
-	Minimal       bool            // reserved for Task 3
 	ExpandedTools map[string]bool // set of tool call IDs that are expanded
 }
 
