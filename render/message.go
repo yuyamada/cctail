@@ -158,9 +158,9 @@ func AssistantText(text string, width int) string {
 	return sb.String()
 }
 
-// InterruptLine renders an interrupt notice as a fixed two-line block.
+// InterruptLine renders an interrupt notice as a single ⎿ Interrupted line.
 func InterruptLine(ib session.InterruptBlock) string {
-	return styleDim.Render(ib.Text) + "\n  " + styleDim.Render("⎿") + "  " + styleDim.Render("Interrupted")
+	return "  " + styleDim.Render("⎿") + "  " + styleDim.Render("Interrupted")
 }
 
 // InterruptExpanded is an alias for InterruptLine — interrupts always show both lines.
