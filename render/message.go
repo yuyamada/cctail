@@ -158,16 +158,14 @@ func AssistantText(text string, width int) string {
 	return sb.String()
 }
 
-// InterruptLine renders a collapsed interrupt notice as a single dim line.
+// InterruptLine renders a collapsed interrupt notice as a dim text line.
 func InterruptLine(ib session.InterruptBlock) string {
-	bullet := styleDim.Render("⏺")
-	return bullet + " " + styleDim.Render("interrupted")
+	return styleDim.Render(ib.Text)
 }
 
-// InterruptExpanded renders the interrupt header plus ⎿-prefixed detail line.
+// InterruptExpanded renders the interrupt header plus ⎿ Interrupted subline.
 func InterruptExpanded(ib session.InterruptBlock) string {
-	header := InterruptLine(ib)
-	return header + "\n  " + styleDim.Render("⎿") + "  " + styleDim.Render(ib.Text)
+	return styleDim.Render(ib.Text) + "\n  " + styleDim.Render("⎿") + "  " + styleDim.Render("Interrupted")
 }
 
 // SkillLine renders a collapsed skill injection as a single line.
