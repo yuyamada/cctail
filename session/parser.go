@@ -115,6 +115,14 @@ func (p *Parser) parseLine(line []byte) (msg Message, isToolResult bool, err err
 		return msg, false, err
 	}
 	msg.Blocks = blocks
+	// "[Request interrupted by user]" is an internal Claude Code notification,
+	// not real user input — treat it as assistant-side output so it renders
+	// with the ● prefix rather than a ❯ user prompt.
+	if msg.Role == RoleUser && len(blocks) == 1 {
+		if tb, ok := blocks[0].(TextBlock); ok && tb.Text == "[Request interrupted by user]" {
+			msg.Role = RoleAssistant
+		}
+	}
 	return msg, allToolResults, nil
 }
 
