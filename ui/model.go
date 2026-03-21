@@ -59,6 +59,9 @@ func NewModel(cfg Config) Model {
 		cfg:           cfg,
 		followMode:    true,
 		focusedIdx:    -1,
+		// expandedTools tracks which tool call IDs are currently expanded.
+		// The map is intentionally shared across Model value copies (Bubble Tea's
+		// single-threaded event loop ensures this is safe).
 		expandedTools: make(map[string]bool),
 		viewport:      vp,
 		keys:          DefaultKeyMap(),
@@ -102,7 +105,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		m.viewport = viewport.New(msg.Width, msg.Height-3)
+		m.viewport.Width = msg.Width
+		m.viewport.Height = msg.Height - 3
 		m.refreshViewport()
 
 	case NewLineMsg:
@@ -164,16 +168,14 @@ func (m Model) renderHeader() string {
 	if project == "" {
 		project = sid
 	}
-	status := ""
+	parts := " cctail  │  session: " + sid + "  │  " + project
 	if m.followMode {
-		status = " [FOLLOW]"
+		parts += "  │  [FOLLOW]"
 	}
 	if m.statusLabel != "" {
-		status += " [" + m.statusLabel + "]"
+		parts += "  │  [" + m.statusLabel + "]"
 	}
-	return lipgloss.NewStyle().Bold(true).Render(
-		" cctail  │  session: " + sid + "  │  " + project + status,
-	)
+	return lipgloss.NewStyle().Bold(true).Render(parts)
 }
 
 func (m Model) renderFooter() string {
@@ -222,4 +224,9 @@ func (m *Model) toggleExpand() {
 	id := m.toolIndex[m.focusedIdx].id
 	m.expandedTools[id] = !m.expandedTools[id]
 	m.refreshViewport()
+	// If we just expanded (not collapsed) and the viewport is not in follow mode,
+	// scroll down a few lines to help show the expanded output.
+	if m.expandedTools[id] && !m.followMode {
+		m.viewport.LineDown(8)
+	}
 }
