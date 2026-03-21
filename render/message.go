@@ -11,8 +11,9 @@ import (
 var (
 	stylePromptMarker = lipgloss.NewStyle().Foreground(lipgloss.Color("246"))
 	styleTag          = lipgloss.NewStyle().Foreground(lipgloss.Color("243"))
-	styleCodeBlock    = lipgloss.NewStyle().Foreground(lipgloss.Color("178")).Background(lipgloss.Color("236"))
-	styleInlineCode   = lipgloss.NewStyle().Foreground(lipgloss.Color("178"))
+	styleCodeBlock    = lipgloss.NewStyle().Foreground(lipgloss.Color("153")).Background(lipgloss.Color("234")).PaddingLeft(1).PaddingRight(1)
+	styleCodeBorder   = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	styleInlineCode   = lipgloss.NewStyle().Foreground(lipgloss.Color("153"))
 	styleHeader1      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
 	styleHeader2      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("252"))
 	styleHeader3      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("249"))
@@ -57,12 +58,9 @@ func RenderMarkdown(text string, width int) string {
 		// Insert the code block if one follows this part.
 		if i < len(matches) {
 			code := strings.TrimRight(matches[i][1], "\n")
-			codeStyle := styleCodeBlock
-			if width > 0 {
-				codeStyle = codeStyle.Width(width)
-			}
+			border := styleCodeBorder.Render("│")
 			for _, codeLine := range strings.Split(code, "\n") {
-				sb.WriteString(codeStyle.Render(codeLine))
+				sb.WriteString(border + " " + styleCodeBlock.Render(codeLine))
 				sb.WriteByte('\n')
 			}
 		}
@@ -72,6 +70,14 @@ func RenderMarkdown(text string, width int) string {
 
 // renderMarkdownLine applies formatting to a single non-code line.
 func renderMarkdownLine(line string, width int) string {
+	// Horizontal rule.
+	if strings.TrimSpace(line) == "---" || strings.TrimSpace(line) == "***" {
+		n := width
+		if n <= 0 {
+			n = 40
+		}
+		return styleDim.Render(strings.Repeat("─", n))
+	}
 	// Headers.
 	if strings.HasPrefix(line, "### ") {
 		return styleHeader3.Render(line[4:])
