@@ -37,8 +37,7 @@ type Config struct {
 type Model struct {
 	cfg           Config
 	messages      []session.Message
-	toolIndex     []toolRef
-	focusedIdx    int
+	lineMap       []string
 	expandedTools map[string]bool
 	followMode    bool
 	statusLabel   string
@@ -49,19 +48,12 @@ type Model struct {
 	switchSession bool
 }
 
-type toolRef struct {
-	msgIdx   int
-	blockIdx int
-	id       string
-}
-
 // NewModel creates a Model with follow mode on and no messages.
 func NewModel(cfg Config) Model {
 	vp := viewport.New(cfg.Width, cfg.Height-3)
 	return Model{
-		cfg:           cfg,
-		followMode:    true,
-		focusedIdx:    -1,
+		cfg:        cfg,
+		followMode: true,
 		// expandedTools tracks which tool call IDs are currently expanded.
 		// The map is intentionally shared across Model value copies (Bubble Tea's
 		// single-threaded event loop ensures this is safe).
@@ -79,28 +71,9 @@ func (m Model) FollowMode() bool { return m.followMode }
 // SwitchSession reports whether the model quit via the 's' key (session switch).
 func (m Model) SwitchSession() bool { return m.switchSession }
 
-// FocusedToolID returns the ID of the currently focused ToolCall, or "".
-func (m Model) FocusedToolID() string {
-	if m.focusedIdx < 0 || m.focusedIdx >= len(m.toolIndex) {
-		return ""
-	}
-	return m.toolIndex[m.focusedIdx].id
-}
-
-// IsToolExpanded reports whether the ToolCall with the given ID is expanded.
-func (m Model) IsToolExpanded(id string) bool {
-	return m.expandedTools[id]
-}
-
-// AddMessage appends a message and rebuilds the tool index.
+// AddMessage appends a message and refreshes the viewport.
 func (m *Model) AddMessage(msg session.Message) {
-	msgIdx := len(m.messages)
 	m.messages = append(m.messages, msg)
-	for bIdx, b := range msg.Blocks {
-		if tc, ok := b.(session.ToolCall); ok {
-			m.toolIndex = append(m.toolIndex, toolRef{msgIdx: msgIdx, blockIdx: bIdx, id: tc.ID})
-		}
-	}
 	m.refreshViewport()
 }
 
@@ -136,6 +109,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case StatusMsg:
 		m.statusLabel = msg.Label
 
+	case tea.MouseMsg:
+		if msg.Type == tea.MouseLeft {
+			absLine := m.viewport.YOffset + msg.Y - 1 // -1 for header row
+			if absLine >= 0 && absLine < len(m.lineMap) {
+				m.toggleExpand(m.lineMap[absLine])
+			}
+		}
+
 	case tea.KeyMsg:
 		switch {
 		case msg.String() == "k" || msg.Type == tea.KeyUp:
@@ -153,12 +134,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.followMode {
 				m.viewport.GotoBottom()
 			}
-		case msg.Type == tea.KeyTab:
-			m.focusNext(1)
-		case msg.String() == "shift+tab":
-			m.focusNext(-1)
-		case msg.Type == tea.KeyEnter:
-			m.toggleExpand()
 		case msg.String() == "s":
 			m.switchSession = true
 			return m, tea.Quit
@@ -196,53 +171,73 @@ func (m Model) renderHeader() string {
 
 func (m Model) renderFooter() string {
 	return lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(
-		"  j/k:scroll  Tab:next tool  Enter:expand  f:follow  s:session  q:quit",
+		"  j/k:scroll  click:expand  f:follow  s:session  q:quit",
 	)
 }
 
 func (m *Model) refreshViewport() {
-	focusedID := m.FocusedToolID()
-	minimal := m.width < 40
 	var sb strings.Builder
-	for _, msg := range m.messages {
-		opts := render.Options{
-			Width:         m.width,
-			Minimal:       minimal,
-			FocusedTool:   focusedID,
-			ExpandedTools: m.expandedTools,
+	var lineMap []string
+
+	addLines := func(rendered string, toolID string) {
+		sb.WriteString(rendered)
+		n := strings.Count(rendered, "\n")
+		for i := 0; i < n; i++ {
+			lineMap = append(lineMap, toolID)
 		}
-		sb.WriteString(render.Message(msg, opts))
-		sb.WriteString("\n")
 	}
+
+	for msgIdx, msg := range m.messages {
+		if msgIdx > 0 {
+			addLines("\n", "")
+		}
+		for _, block := range msg.Blocks {
+			switch b := block.(type) {
+			case session.TextBlock:
+				if msg.Role == session.RoleUser {
+					addLines(render.UserText(b.Text, m.width)+"\n", "")
+				} else {
+					addLines(b.Text+"\n", "")
+				}
+			case session.ToolCall:
+				var rendered string
+				if m.expandedTools[b.ID] {
+					rendered = render.ToolExpanded(b, m.width) + "\n"
+				} else {
+					rendered = render.ToolLine(b, m.width) + "\n"
+				}
+				addLines(rendered, b.ID)
+			}
+		}
+	}
+
+	m.lineMap = lineMap
 	m.viewport.SetContent(sb.String())
 }
 
-func (m *Model) focusNext(dir int) {
-	if len(m.toolIndex) == 0 {
+func (m *Model) toggleExpand(id string) {
+	if id == "" {
 		return
 	}
-	if m.focusedIdx < 0 {
-		if dir > 0 {
-			m.focusedIdx = 0
-		} else {
-			m.focusedIdx = len(m.toolIndex) - 1
-		}
-	} else {
-		m.focusedIdx = (m.focusedIdx + dir + len(m.toolIndex)) % len(m.toolIndex)
-	}
-	m.refreshViewport()
-}
-
-func (m *Model) toggleExpand() {
-	if m.focusedIdx < 0 || m.focusedIdx >= len(m.toolIndex) {
-		return
-	}
-	id := m.toolIndex[m.focusedIdx].id
+	savedOffset := m.viewport.YOffset
 	m.expandedTools[id] = !m.expandedTools[id]
 	m.refreshViewport()
-	// If we just expanded (not collapsed) and the viewport is not in follow mode,
-	// scroll down a few lines to help show the expanded output.
-	if m.expandedTools[id] && !m.followMode {
-		m.viewport.LineDown(8)
+	m.viewport.SetYOffset(savedOffset)
+
+	if m.followMode {
+		m.viewport.GotoBottom()
+		return
+	}
+
+	// Find first line of this tool call in lineMap
+	toolFirstLine := -1
+	for i, v := range m.lineMap {
+		if v == id {
+			toolFirstLine = i
+			break
+		}
+	}
+	if toolFirstLine >= 0 && toolFirstLine >= savedOffset+m.viewport.Height {
+		m.viewport.SetYOffset(toolFirstLine)
 	}
 }
