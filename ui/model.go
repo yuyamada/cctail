@@ -373,6 +373,14 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 				rendered = padLines(rendered, m.width)
 			}
 			add(rendered, b.ID)
+		case session.CommandBlock:
+			rendered := render.CommandLine(b, m.width) + "\n"
+			if b.ID == m.focusedID {
+				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle())
+			} else {
+				rendered = padLines(rendered, m.width)
+			}
+			add(rendered, b.ID)
 		}
 	}
 	return sb.String(), lineMap
