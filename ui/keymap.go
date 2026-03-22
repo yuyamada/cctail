@@ -15,6 +15,8 @@ type KeyMap struct {
 	Follow      key.Binding
 	Session     key.Binding
 	Quit        key.Binding
+	SearchNext  key.Binding // n — documentation only; dispatched via msg.String()
+	SearchPrev  key.Binding // N — documentation only; dispatched via msg.String()
 }
 
 // DefaultKeyMap returns the standard key bindings.
@@ -31,5 +33,7 @@ func DefaultKeyMap() KeyMap {
 		Follow:      key.NewBinding(key.WithKeys("f")),
 		Session:     key.NewBinding(key.WithKeys("s")),
 		Quit:        key.NewBinding(key.WithKeys("q", "ctrl+c")),
+		SearchNext:  key.NewBinding(key.WithKeys("n")),
+		SearchPrev:  key.NewBinding(key.WithKeys("N")),
 	}
 }
