@@ -348,3 +348,95 @@ func TestMouseIgnoresNonToolLine(t *testing.T) {
 		t.Logf("view after click:\n%s\n", view2)
 	}
 }
+
+func TestSearchModeFooter(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeMsg(session.RoleAssistant, "hello world"))
+
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")})
+	m2 := updated.(ui.Model)
+	view := m2.View()
+	if !strings.Contains(view, "Enter:search") || !strings.Contains(view, "Esc:clear") {
+		t.Errorf("search mode footer should show 'Enter:search' and 'Esc:clear', got footer in:\n%s", view)
+	}
+}
+
+func TestSearchActiveFooter(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeMsg(session.RoleAssistant, "hello world\nhello again"))
+
+	m = sendKey(m, "/")
+	for _, ch := range "hello" {
+		m = sendRune(m, ch)
+	}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(ui.Model)
+
+	view := m.View()
+	if !strings.Contains(view, "/hello") {
+		t.Errorf("active search footer should show '/hello', got:\n%s", view)
+	}
+	if !strings.Contains(view, "n:next") || !strings.Contains(view, "N:prev") {
+		t.Errorf("active search footer should show 'n:next' and 'N:prev', got:\n%s", view)
+	}
+}
+
+func TestSearchEscapeRestoresFooter(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeMsg(session.RoleAssistant, "hello world"))
+
+	m = sendKey(m, "/")
+	for _, ch := range "hello" {
+		m = sendRune(m, ch)
+	}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEscape})
+	m = updated.(ui.Model)
+
+	view := m.View()
+	if strings.Contains(view, "n:next") || strings.Contains(view, "Enter:search") {
+		t.Errorf("escape should clear search state and restore normal footer, got:\n%s", view)
+	}
+	if !strings.Contains(view, "L:") {
+		t.Errorf("normal footer should contain cursor position L:, got:\n%s", view)
+	}
+}
+
+func TestSearchDisablesFollowMode(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	if !m.FollowMode() {
+		t.Fatal("follow mode should be on initially")
+	}
+	m = sendKey(m, "/")
+	if m.FollowMode() {
+		t.Error("pressing / should disable follow mode")
+	}
+}
+
+func TestSearchNoMatchFooter(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeMsg(session.RoleAssistant, "hello world"))
+
+	m = sendKey(m, "/")
+	for _, ch := range "xyz" {
+		m = sendRune(m, ch)
+	}
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = updated.(ui.Model)
+
+	view := m.View()
+	if !strings.Contains(view, "no match") {
+		t.Errorf("footer should show 'no match' for unmatched query, got:\n%s", view)
+	}
+}
+
+// sendKey sends a single key string (e.g. "/", "n", "N") to the model.
+func sendKey(m ui.Model, key string) ui.Model {
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+	return updated.(ui.Model)
+}
+
+// sendRune sends a single rune to the model.
+func sendRune(m ui.Model, r rune) ui.Model {
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	return updated.(ui.Model)
+}

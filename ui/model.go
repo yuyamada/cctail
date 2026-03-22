@@ -61,6 +61,12 @@ type Model struct {
 	switchSession bool
 	cursorLine int // absolute line index into lineMap / content lines
 	cursorCol  int // visual column index within the cursor line
+
+	// Search state
+	searchMode    bool   // true while user is typing the / query
+	searchQuery   string // active search string (empty = no search)
+	searchMatches []int  // line indices (one per line) with at least one match
+	searchIdx     int    // current match index (-1 = none)
 }
 
 // toolCacheKey returns a cache key for a tool call render, encoding all inputs
@@ -92,6 +98,7 @@ func NewModel(cfg Config) Model {
 		keys:          DefaultKeyMap(),
 		width:         cfg.Width,
 		height:        cfg.Height,
+		searchIdx:     -1,
 	}
 }
 
@@ -177,7 +184,56 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyMsg:
+		// Search mode intercepts all keys first.
+		if m.searchMode {
+			switch {
+			case msg.Type == tea.KeyEscape:
+				m.searchMode = false
+				m.searchQuery = ""
+				m.searchMatches = nil
+				m.searchIdx = -1
+				m.setViewportContent()
+			case msg.Type == tea.KeyEnter:
+				m.searchMode = false
+				m.scrollToCurrentMatch()
+				m.setViewportContent()
+			case msg.Type == tea.KeyBackspace:
+				if len(m.searchQuery) > 0 {
+					runes := []rune(m.searchQuery)
+					m.searchQuery = string(runes[:len(runes)-1])
+					m.computeSearchMatches()
+					m.setViewportContent()
+				}
+			default:
+				if msg.Type == tea.KeyRunes {
+					m.searchQuery += msg.String()
+					m.computeSearchMatches()
+					m.setViewportContent()
+				}
+			}
+			return m, nil
+		}
 		switch {
+		case msg.String() == "/":
+			m.searchMode = true
+			m.searchQuery = ""
+			m.searchMatches = nil
+			m.searchIdx = -1
+			m.followMode = false
+			m.setViewportContent()
+			return m, nil
+		case msg.Type == tea.KeyEscape && m.searchQuery != "":
+			m.searchQuery = ""
+			m.searchMatches = nil
+			m.searchIdx = -1
+			m.setViewportContent()
+			return m, nil
+		case msg.String() == "n":
+			m.nextMatch() // no-op when searchMatches is empty
+			return m, nil
+		case msg.String() == "N":
+			m.prevMatch() // no-op when searchMatches is empty
+			return m, nil
 		case msg.String() == "j" || msg.Type == tea.KeyDown:
 			// Skip blank separator lines (lineMap entry == "") between messages.
 			next := m.cursorLine + 1
@@ -316,6 +372,19 @@ func (m Model) View() string {
 }
 
 func (m Model) renderFooter() string {
+	style := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	if m.searchMode {
+		return style.Render(fmt.Sprintf("  /%s  Enter:search  Esc:clear", m.searchQuery))
+	}
+	if m.searchQuery != "" {
+		var matchInfo string
+		if len(m.searchMatches) > 0 {
+			matchInfo = fmt.Sprintf("  [%d/%d]", m.searchIdx+1, len(m.searchMatches))
+		} else {
+			matchInfo = "  [no match]"
+		}
+		return style.Render(fmt.Sprintf("  /%s%s  n:next  N:prev  Esc:clear", m.searchQuery, matchInfo))
+	}
 	sid := m.cfg.SessionInfo.ShortID
 	parts := fmt.Sprintf("  [%s]  [L:%d C:%d]", sid, m.cursorLine, m.cursorCol)
 	if m.followMode {
@@ -324,7 +393,7 @@ func (m Model) renderFooter() string {
 	if m.statusLabel != "" {
 		parts += "  [" + m.statusLabel + "]"
 	}
-	return lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(parts)
+	return style.Render(parts)
 }
 
 // renderMessageBlocks renders a single message's blocks into content + lineMap slice.
@@ -518,9 +587,19 @@ func (m *Model) applyFocusBorder(rendered string, markerStyle lipgloss.Style) st
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// setViewportContent sets the viewport content from m.content with cursor highlight applied.
+// setViewportContent sets the viewport content from m.content with search highlights
+// and cursor highlight applied.
 func (m *Model) setViewportContent() {
 	lines := strings.Split(m.content, "\n")
+	// Apply search highlights before cursor highlight.
+	if m.searchQuery != "" {
+		for i, line := range lines {
+			isCurrent := m.searchIdx >= 0 &&
+				m.searchIdx < len(m.searchMatches) &&
+				m.searchMatches[m.searchIdx] == i
+			lines[i] = highlightSearchInLine(line, m.searchQuery, isCurrent)
+		}
+	}
 	if m.cursorLine >= 0 && m.cursorLine < len(lines) {
 		lines[m.cursorLine] = insertCursorAt(lines[m.cursorLine], m.cursorCol)
 	}
