@@ -13,7 +13,6 @@ import (
 	"github.com/yuyamada/cctail/session"
 )
 
-var styleFocusBorder = lipgloss.NewStyle().Foreground(lipgloss.Color("33"))
 
 // NewLineMsg carries a newly parsed message from the watcher.
 type NewLineMsg struct {
@@ -171,7 +170,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if next < len(m.lineMap) {
 				m.cursorLine = next
-				m.cursorCol = 0
+				m.cursorCol = 1
 				m.focusedID = m.lineMap[next]
 				// Scroll viewport down if cursor went off-screen
 				if m.cursorLine >= m.viewport.YOffset+m.viewport.Height {
@@ -189,7 +188,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			if prev >= 0 {
 				m.cursorLine = prev
-				m.cursorCol = 0
+				m.cursorCol = 1
 				m.focusedID = m.lineMap[prev]
 				// Scroll viewport up if cursor went off-screen
 				if m.cursorLine < m.viewport.YOffset {
@@ -203,7 +202,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setViewportContent()
 			return m, nil
 		case msg.String() == "h":
-			if m.cursorCol > 0 {
+			if m.cursorCol > 1 {
 				m.cursorCol--
 			}
 			m.setViewportContent()
@@ -241,7 +240,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case msg.String() == "g":
 			m.cursorLine = 0
-			m.cursorCol = 0
+			m.cursorCol = 1
 			m.followMode = false
 			m.viewport.GotoTop()
 			if len(m.lineMap) > 0 {
@@ -257,7 +256,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				last--
 			}
 			m.cursorLine = last
-			m.cursorCol = 0
+			m.cursorCol = 1
 			m.followMode = true
 			if last >= 0 {
 				m.focusedID = m.lineMap[last]
@@ -322,7 +321,8 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 				rendered = render.AssistantText(b.Text, m.width-1) + "\n"
 			}
 			if textID == m.focusedID {
-				rendered = m.applyFocusBorder(rendered)
+				// ● has no explicit color — use default fg
+				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle())
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
@@ -338,7 +338,16 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 				rendered = render.ToolLine(b, m.width-1, false) + "\n"
 			}
 			if b.ID == m.focusedID {
-				rendered = m.applyFocusBorder(rendered)
+				var bulletColor lipgloss.Color
+				switch {
+				case b.Result == nil:
+					bulletColor = "246" // pending gray
+				case b.Result.IsError:
+					bulletColor = "174" // error red
+				default:
+					bulletColor = "114" // ok green
+				}
+				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(bulletColor))
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
@@ -351,7 +360,7 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 				rendered = render.SkillLine(b, false) + "\n"
 			}
 			if b.ID == m.focusedID {
-				rendered = m.applyFocusBorder(rendered)
+				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(lipgloss.Color("114")))
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
@@ -359,7 +368,7 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 		case session.InterruptBlock:
 			rendered := render.InterruptLine(b) + "\n"
 			if b.ID == m.focusedID {
-				rendered = m.applyFocusBorder(rendered)
+				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(lipgloss.Color("8")))
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
@@ -447,9 +456,10 @@ func padLines(rendered string, width int) string {
 
 // applyFocusBorder prefixes each content line of rendered with a colored ▌ marker,
 // padding content to m.width-1 first so the total visual width equals m.width.
+// markerStyle controls the color of ▌ and should match the block's bullet color.
 // rendered must end with "\n" (as all block renders do).
-func (m *Model) applyFocusBorder(rendered string) string {
-	marker := styleFocusBorder.Render("▌")
+func (m *Model) applyFocusBorder(rendered string, markerStyle lipgloss.Style) string {
+	marker := markerStyle.Render("▌")
 	contentWidth := m.width - 1
 	content := rendered[:len(rendered)-1] // strip trailing \n
 	lines := strings.Split(content, "\n")
@@ -505,9 +515,10 @@ func insertCursorAt(s string, col int) string {
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
 		if visual == col && !inserted {
-			out.WriteString("\x1b[48;5;3m") // yellow cursor background
+			out.WriteString("\x1b[7m") // reverse video cursor
 			out.WriteRune(r)
-			out.WriteString(activeBg) // restore the background that was active before cursor
+			out.WriteString("\x1b[27m") // reverse off
+			out.WriteString(activeBg)   // restore bg
 			inserted = true
 		} else {
 			out.WriteRune(r)
@@ -516,7 +527,7 @@ func insertCursorAt(s string, col int) string {
 		i += size
 	}
 	if !inserted {
-		out.WriteString("\x1b[48;5;3m \x1b[49m")
+		out.WriteString("\x1b[7m \x1b[27m\x1b[49m")
 	}
 	return out.String()
 }
@@ -619,7 +630,7 @@ func (m *Model) moveCursorToBlock(id string) {
 	for i, v := range m.lineMap {
 		if v == id {
 			m.cursorLine = i
-			m.cursorCol = 0
+			m.cursorCol = 1
 			return
 		}
 	}
@@ -652,7 +663,7 @@ func (m *Model) toggleExpand(id string) {
 			m.viewport.SetYOffset(savedOffset)
 		}
 		m.cursorLine = toolFirstLine
-		m.cursorCol = 0
+		m.cursorCol = 1
 	} else {
 		// Collapsed: restore the offset the user was at.
 		m.viewport.SetYOffset(savedOffset)
