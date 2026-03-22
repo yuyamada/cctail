@@ -773,6 +773,10 @@ func (m *Model) toggleExpand(id string) {
 	savedOffset := m.viewport.YOffset
 	m.expandedTools[id] = nowExpanded
 	m.refreshViewport()
+	if m.searchQuery != "" {
+		m.computeSearchMatches()
+		m.setViewportContent()
+	}
 
 	// Find first line of this block in the updated lineMap.
 	toolFirstLine := -1
