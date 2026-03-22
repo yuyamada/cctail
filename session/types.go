@@ -2,6 +2,8 @@ package session
 
 import (
 	"encoding/json"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -92,4 +94,14 @@ type SessionInfo struct {
 	ModTime      time.Time
 	MessageCount int
 	Active       bool // modified within last 5 minutes
+}
+
+// RootDir decodes the project root directory from the session file's parent
+// directory name (Claude Code encodes the path by replacing "/" with "-").
+func (s SessionInfo) RootDir() string {
+	if s.Path == "" {
+		return ""
+	}
+	encoded := filepath.Base(filepath.Dir(s.Path))
+	return strings.ReplaceAll(encoded, "-", "/")
 }

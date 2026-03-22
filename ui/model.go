@@ -49,7 +49,8 @@ type Model struct {
 	messages      []session.Message
 	content       string // cached rendered viewport content (no cursor markup)
 	lineMap       []string
-	expandedTools map[string]bool
+	expandedTools   map[string]bool
+	toolRenderCache map[string]string // key: toolID+":"+expanded+":"+resultStatus+":"+width
 	focusedID     string // block ID of keyboard-focused block; "" = no focus
 	followMode    bool
 	statusLabel   string
@@ -62,6 +63,20 @@ type Model struct {
 	cursorCol  int // visual column index within the cursor line
 }
 
+// toolCacheKey returns a cache key for a tool call render, encoding all inputs
+// that affect the rendered output.
+func toolCacheKey(tc session.ToolCall, expanded bool, width int) string {
+	rs := "nil"
+	if tc.Result != nil {
+		if tc.Result.IsError {
+			rs = "err"
+		} else {
+			rs = "ok"
+		}
+	}
+	return fmt.Sprintf("%s:%v:%s:%d", tc.ID, expanded, rs, width)
+}
+
 // NewModel creates a Model with follow mode on and no messages.
 func NewModel(cfg Config) Model {
 	vp := viewport.New(cfg.Width, cfg.Height-2)
@@ -71,7 +86,8 @@ func NewModel(cfg Config) Model {
 		// expandedTools tracks which tool call IDs are currently expanded.
 		// The map is intentionally shared across Model value copies (Bubble Tea's
 		// single-threaded event loop ensures this is safe).
-		expandedTools: make(map[string]bool),
+		expandedTools:   make(map[string]bool),
+		toolRenderCache: make(map[string]string),
 		viewport:      vp,
 		keys:          DefaultKeyMap(),
 		width:         cfg.Width,
@@ -345,10 +361,18 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 				break // SkillBlock in the user message already represents this
 			}
 			var rendered string
-			if m.expandedTools[b.ID] {
-				rendered = render.ToolExpanded(b, m.width-1) + "\n"
+			expanded := m.expandedTools[b.ID]
+			cacheKey := toolCacheKey(b, expanded, m.width)
+			if cached, ok := m.toolRenderCache[cacheKey]; ok {
+				rendered = cached
 			} else {
-				rendered = render.ToolCollapsedPreview(b, m.width-1) + "\n"
+				rootDir := m.cfg.SessionInfo.RootDir()
+				if expanded {
+					rendered = render.ToolExpanded(b, m.width-1, rootDir) + "\n"
+				} else {
+					rendered = render.ToolCollapsedPreview(b, m.width-1, rootDir) + "\n"
+				}
+				m.toolRenderCache[cacheKey] = rendered
 			}
 			if b.ID == m.focusedID {
 				var bulletColor lipgloss.Color
@@ -677,7 +701,6 @@ func (m *Model) toggleExpand(id string) {
 
 	if nowExpanded && toolFirstLine >= 0 {
 		// Expanded: keep the block at its current viewport row so content grows downward.
-		// Only scroll if the block's first line was above the visible area.
 		if toolFirstLine < savedOffset {
 			m.viewport.SetYOffset(toolFirstLine)
 		} else {
@@ -686,13 +709,22 @@ func (m *Model) toggleExpand(id string) {
 		m.cursorLine = toolFirstLine
 		m.cursorCol = 1
 	} else {
-		// Collapsed: restore the offset the user was at.
-		m.viewport.SetYOffset(savedOffset)
-		if m.followMode {
-			m.viewport.GotoBottom()
-		} else if toolFirstLine >= 0 && toolFirstLine >= savedOffset+m.viewport.Height {
-			// Block scrolled below viewport — bring it into view.
-			m.viewport.SetYOffset(toolFirstLine)
+		// Collapsed: content above toolFirstLine is unchanged, so savedOffset is
+		// valid as-is when the user was above the block. If they scrolled into the
+		// expanded content (savedOffset > toolFirstLine), snap to the block's first
+		// line since that expanded content no longer exists.
+		restoreOffset := savedOffset
+		if toolFirstLine >= 0 && restoreOffset > toolFirstLine {
+			restoreOffset = toolFirstLine
 		}
+		// Clamp to valid range.
+		maxOffset := len(m.lineMap) - m.viewport.Height
+		if maxOffset < 0 {
+			maxOffset = 0
+		}
+		if restoreOffset > maxOffset {
+			restoreOffset = maxOffset
+		}
+		m.viewport.SetYOffset(restoreOffset)
 	}
 }

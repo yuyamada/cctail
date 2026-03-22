@@ -24,8 +24,9 @@ func main() {
 	if len(os.Args) > 1 {
 		explicitPath = os.Args[1]
 	}
+	showPicker := false
 	for {
-		done, err := run(explicitPath)
+		done, err := run(explicitPath, showPicker)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "cctail:", err)
 			os.Exit(1)
@@ -33,8 +34,9 @@ func main() {
 		if done {
 			break
 		}
-		// done=false means 's' was pressed; re-run picker
+		// done=false means 's' was pressed; show picker next time
 		explicitPath = ""
+		showPicker = true
 	}
 }
 
@@ -57,7 +59,7 @@ func dump(sessionPath string) error {
 	return nil
 }
 
-func run(sessionPath string) (done bool, err error) {
+func run(sessionPath string, showPicker bool) (done bool, err error) {
 	var info session.SessionInfo
 
 	if sessionPath == "" {
@@ -72,7 +74,18 @@ func run(sessionPath string) (done bool, err error) {
 		if len(sessions) == 0 {
 			return true, fmt.Errorf("no Claude Code sessions found for %s", cwd)
 		}
-		info = sessions[0] // auto-select most recent session
+		if showPicker && len(sessions) > 1 {
+			chosen, err := ui.RunPicker(sessions)
+			if err != nil {
+				return true, fmt.Errorf("picker: %w", err)
+			}
+			if chosen == nil {
+				return true, nil // user quit picker without selecting
+			}
+			info = *chosen
+		} else {
+			info = sessions[0] // auto-select most recent session
+		}
 		sessionPath = info.Path
 	} else {
 		info = session.SessionInfo{Path: sessionPath, ShortID: sessionPath}

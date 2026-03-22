@@ -18,10 +18,24 @@ var (
 	styleBulletSkill   = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
 	styleToolName      = lipgloss.NewStyle().Bold(true)
 	styleDim           = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	styleAdd           = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
+	styleDel           = lipgloss.NewStyle().Foreground(lipgloss.Color("174"))
+	styleAddPrefix     = lipgloss.NewStyle().Foreground(lipgloss.Color("114")).Background(bgAdd)
+	styleDelPrefix     = lipgloss.NewStyle().Foreground(lipgloss.Color("174")).Background(bgDel)
 )
 
+// displayToolName returns the display name for a tool, mapping internal names
+// to the labels Claude Code shows in its UI (e.g. "Edit" → "Update").
+func displayToolName(name string) string {
+	if name == "Edit" {
+		return "Update"
+	}
+	return name
+}
+
 // extractArgs extracts a human-readable argument representation from the JSON input.
-func extractArgs(input json.RawMessage) string {
+// rootDir, if non-empty, is used to convert absolute file_path values to relative paths.
+func extractArgs(input json.RawMessage, rootDir string) string {
 	if len(input) == 0 {
 		return ""
 	}
@@ -50,6 +64,9 @@ func extractArgs(input json.RawMessage) string {
 	}
 
 	if v, ok := getString("file_path"); ok {
+		if rootDir != "" && strings.HasPrefix(v, rootDir+"/") {
+			v = v[len(rootDir)+1:]
+		}
 		return trunc(v, 60)
 	}
 	if v, ok := getString("command"); ok {
@@ -86,7 +103,8 @@ func extractArgs(input json.RawMessage) string {
 
 // ToolLine renders a single tool call header line (bullet + name + args).
 // Long lines are pre-wrapped with a 2-space hanging indent.
-func ToolLine(tc session.ToolCall, width int) string {
+// rootDir, if non-empty, is used to display file paths relative to the project root.
+func ToolLine(tc session.ToolCall, width int, rootDir string) string {
 	var bullet string
 	switch {
 	case tc.Result == nil:
@@ -97,8 +115,8 @@ func ToolLine(tc session.ToolCall, width int) string {
 		bullet = styleBulletOk.Render("⏺")
 	}
 
-	args := extractArgs(tc.Input)
-	name := styleToolName.Render(tc.Name)
+	args := extractArgs(tc.Input, rootDir)
+	name := styleToolName.Render(displayToolName(tc.Name))
 	line := bullet + " " + name + "(" + args + ")"
 
 	if width <= 2 {
@@ -123,11 +141,23 @@ const previewLineCount = 3
 // - empty result: header + dim "No output" line.
 // - ≤ previewLineCount lines: header + all lines (no truncation hint).
 // - > previewLineCount lines: header + first previewLineCount lines + dim "… +N lines" hint.
-func ToolCollapsedPreview(tc session.ToolCall, width int) string {
-	header := ToolLine(tc, width)
+func ToolCollapsedPreview(tc session.ToolCall, width int, rootDir string) string {
+	header := ToolLine(tc, width, rootDir)
 
 	if tc.Result == nil {
 		return header
+	}
+
+	if (tc.Name == "Edit" || tc.Name == "Write") && !tc.Result.IsError {
+		if diff, _, _, _ := buildEditDiff(tc); diff != nil {
+			added, removed := diffStats(diff)
+			ctx := diffWithContext(diff, 3)
+			hint := ""
+			if len(ctx) > 0 {
+				hint = "\n" + styleDim.Render(fmt.Sprintf("   … +%d lines (press o to expand)", len(ctx)))
+			}
+			return header + "\n  " + styleDim.Render("⎿") + "  " + diffSummaryStr(added, removed) + hint
+		}
 	}
 
 	content := strings.TrimRight(tc.Result.Content, "\n")
@@ -172,12 +202,361 @@ func ToolCollapsedPreview(tc session.ToolCall, width int) string {
 	return sb.String()
 }
 
+// parseEditArgs extracts old_string and new_string from an Edit tool's input JSON.
+func parseEditArgs(input json.RawMessage) (oldStr, newStr string, ok bool) {
+	if len(input) == 0 {
+		return "", "", false
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(input, &m); err != nil {
+		return "", "", false
+	}
+	getString := func(key string) (string, bool) {
+		v, exists := m[key]
+		if !exists {
+			return "", false
+		}
+		var s string
+		if err := json.Unmarshal(v, &s); err != nil {
+			return "", false
+		}
+		return s, true
+	}
+	old, hasOld := getString("old_string")
+	nw, hasNew := getString("new_string")
+	if !hasOld || !hasNew {
+		return "", "", false
+	}
+	return old, nw, true
+}
+
+// parseWriteContent extracts the content field from a Write tool's input JSON.
+func parseWriteContent(input json.RawMessage) (string, bool) {
+	if len(input) == 0 {
+		return "", false
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(input, &m); err != nil {
+		return "", false
+	}
+	v, exists := m["content"]
+	if !exists {
+		return "", false
+	}
+	var s string
+	if err := json.Unmarshal(v, &s); err != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// expandTabs replaces tab characters with spaces aligned to 4-column tab stops.
+// Each line's column count resets at '\n'.
+func expandTabs(s string) string {
+	if !strings.ContainsRune(s, '\t') {
+		return s
+	}
+	var b strings.Builder
+	col := 0
+	for _, r := range s {
+		switch r {
+		case '\t':
+			spaces := 4 - (col % 4)
+			b.WriteString(strings.Repeat(" ", spaces))
+			col += spaces
+		case '\n':
+			b.WriteRune(r)
+			col = 0
+		default:
+			b.WriteRune(r)
+			col++
+		}
+	}
+	return b.String()
+}
+
+// buildEditDiff returns the raw diff lines, file path, old text, and new text
+// for an Edit or Write tool call. Returns nil lines if the input cannot be parsed.
+// Tabs are expanded to spaces so that wrap and char-index calculations use
+// visual column widths.
+func buildEditDiff(tc session.ToolCall) (lines []diffLine, filePath, oldText, newText string) {
+	if tc.Name == "Edit" {
+		old, nw, ok := parseEditArgs(tc.Input)
+		if !ok {
+			return nil, "", "", ""
+		}
+		fp := extractFilePath(tc.Input)
+		old, nw = expandTabs(old), expandTabs(nw)
+		return computeLineDiff(old, nw), fp, old, nw
+	}
+	if tc.Name == "Write" {
+		content, ok := parseWriteContent(tc.Input)
+		if !ok {
+			return nil, "", "", ""
+		}
+		fp := extractFilePath(tc.Input)
+		content = expandTabs(content)
+		ls := splitLines(content)
+		result := make([]diffLine, len(ls))
+		for i, line := range ls {
+			result[i] = diffLine{op: opInsert, text: line, newLine: i + 1}
+		}
+		return result, fp, "", content
+	}
+	return nil, "", "", ""
+}
+
+// extractFilePath returns the file_path field from a tool's input JSON.
+func extractFilePath(input json.RawMessage) string {
+	if len(input) == 0 {
+		return ""
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(input, &m); err != nil {
+		return ""
+	}
+	v, ok := m["file_path"]
+	if !ok {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(v, &s); err != nil {
+		return ""
+	}
+	return s
+}
+
+// diffSummaryStr returns a human-readable summary of diff stats.
+func diffSummaryStr(added, removed int) string {
+	if added == 0 && removed == 0 {
+		return "No changes"
+	}
+	pluralLine := func(n int) string {
+		if n == 1 {
+			return "1 line"
+		}
+		return fmt.Sprintf("%d lines", n)
+	}
+	switch {
+	case added > 0 && removed > 0:
+		return fmt.Sprintf("Added %s / Removed %s", pluralLine(added), pluralLine(removed))
+	case added > 0:
+		return "Added " + pluralLine(added)
+	default:
+		return "Removed " + pluralLine(removed)
+	}
+}
+
+// renderDiffLines formats diff lines with intra-line diff highlighting (syntax fg +
+// dim/bright bg), syntax highlighting for context lines, and line numbers.
+// maxLines=0 means unlimited. width is the available rendering width (0 = no wrap/pad).
+//
+// Wrapping strategy: raw (uncolored) text is wrapped first, then each piece is
+// independently colored. This avoids ANSI-code corruption that occurs when wrapping
+// already-colored strings.
+func renderDiffLines(lines []diffLine, maxLines, width int, oldTokens, newTokens [][]tokenizedChar) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	maxNum := 0
+	for _, dl := range lines {
+		n := dl.newLine
+		if dl.op == opDelete {
+			n = dl.oldLine
+		}
+		if n > maxNum {
+			maxNum = n
+		}
+	}
+	numW := len(fmt.Sprintf("%d", maxNum))
+	if numW < 1 {
+		numW = 1
+	}
+
+	shown := len(lines)
+	if maxLines > 0 && shown > maxLines {
+		shown = maxLines
+	}
+
+	const indent = "     " // 5 spaces prepended to each line
+	prefixW := numW + 4    // "N +  " or "N -  " visual width
+	contentW := width - len(indent)
+	textW := contentW - prefixW
+	if textW < 1 {
+		textW = 0
+	}
+
+	tokenLine := func(tl [][]tokenizedChar, idx int) []tokenizedChar {
+		if idx > 0 && idx <= len(tl) {
+			return tl[idx-1]
+		}
+		return nil
+	}
+
+	// padToWidth pads a rendered (ANSI-colored) string to targetW with bg color.
+	padToWidth := func(s string, targetW int, bg lipgloss.Color) string {
+		if targetW <= 0 {
+			return s
+		}
+		pad := targetW - lipgloss.Width(s)
+		if pad <= 0 {
+			return s
+		}
+		return s + lipgloss.NewStyle().Background(bg).Render(strings.Repeat(" ", pad))
+	}
+
+	// wrapRaw splits raw (uncolored) text into pieces of at most w runes.
+	wrapRaw := func(text string, w int) []string {
+		if w <= 0 || text == "" {
+			return []string{text}
+		}
+		return strings.Split(wrap.String(text, w), "\n")
+	}
+
+	// Pre-compute char-diff segments for paired delete/insert blocks.
+	type intraEntry struct {
+		segs []charDiffSegment
+	}
+	intraData := make(map[int]intraEntry, len(lines))
+	for i := 0; i < len(lines); {
+		if lines[i].op != opDelete {
+			i++
+			continue
+		}
+		delStart := i
+		for i < len(lines) && lines[i].op == opDelete {
+			i++
+		}
+		insStart := i
+		for i < len(lines) && lines[i].op == opInsert {
+			i++
+		}
+		numPairs := min(i-insStart, insStart-delStart)
+		for k := 0; k < numPairs; k++ {
+			segs := computeWordDiff(lines[delStart+k].text, lines[insStart+k].text)
+			intraData[delStart+k] = intraEntry{segs}
+			intraData[insStart+k] = intraEntry{segs}
+		}
+	}
+
+	// writePieces writes wrapped pieces of a change line with correct per-piece coloring.
+	// renderPiece(rawPiece, charOffset) produces the colored string for one piece.
+	writePieces := func(sb *strings.Builder, firstPrefix string, bgBase lipgloss.Color, rawText string, renderPiece func(raw string, offset int) string) {
+		pieces := wrapRaw(rawText, textW)
+		contPrefix := lipgloss.NewStyle().Background(bgBase).Render(strings.Repeat(" ", prefixW))
+		charOffset := 0
+		for i, piece := range pieces {
+			rendered := renderPiece(piece, charOffset)
+			rendered = padToWidth(rendered, textW, bgBase)
+			if i == 0 {
+				sb.WriteString("\n" + indent + firstPrefix + rendered)
+			} else {
+				sb.WriteString("\n" + indent + contPrefix + rendered)
+			}
+			charOffset += len([]rune(piece))
+		}
+	}
+
+	var sb strings.Builder
+	for idx, dl := range lines[:shown] {
+		n := dl.newLine
+		if dl.op == opDelete {
+			n = dl.oldLine
+		}
+		numStr := fmt.Sprintf("%*d", numW, n)
+
+		switch dl.op {
+		case opInsert:
+			chars := tokenLine(newTokens, dl.newLine)
+			entry, hasIntra := intraData[idx]
+			writePieces(&sb, styleAddPrefix.Render(numStr+" +  "), bgAdd, dl.text, func(raw string, offset int) string {
+				pieceLen := len([]rune(raw))
+				if hasIntra {
+					pieceSegs := segsForRange(entry.segs, offset, offset+pieceLen, charInsert)
+					var pieceChars []tokenizedChar
+					if chars != nil && offset < len(chars) {
+						end := min(offset+pieceLen, len(chars))
+						pieceChars = chars[offset:end]
+					}
+					return renderIntraLine(pieceSegs, pieceChars, bgAdd, bgInsBright, charInsert)
+				}
+				if chars != nil && offset < len(chars) {
+					end := min(offset+pieceLen, len(chars))
+					return renderCharsWithBg(chars[offset:end], bgAdd)
+				}
+				return lipgloss.NewStyle().Background(bgAdd).Render(raw)
+			})
+
+		case opDelete:
+			chars := tokenLine(oldTokens, dl.oldLine)
+			entry, hasIntra := intraData[idx]
+			writePieces(&sb, styleDelPrefix.Render(numStr+" -  "), bgDel, dl.text, func(raw string, offset int) string {
+				pieceLen := len([]rune(raw))
+				if hasIntra {
+					pieceSegs := segsForRange(entry.segs, offset, offset+pieceLen, charDelete)
+					var pieceChars []tokenizedChar
+					if chars != nil && offset < len(chars) {
+						end := min(offset+pieceLen, len(chars))
+						pieceChars = chars[offset:end]
+					}
+					return renderIntraLine(pieceSegs, pieceChars, bgDel, bgDelBright, charDelete)
+				}
+				if chars != nil && offset < len(chars) {
+					end := min(offset+pieceLen, len(chars))
+					return renderCharsWithBg(chars[offset:end], bgDel)
+				}
+				return lipgloss.NewStyle().Background(bgDel).Render(raw)
+			})
+
+		case opEqual:
+			chars := tokenLine(newTokens, dl.newLine)
+			pieces := wrapRaw(dl.text, textW)
+			contPrefix := strings.Repeat(" ", prefixW)
+			charOffset := 0
+			for i, piece := range pieces {
+				pieceLen := len([]rune(piece))
+				var renderedPiece string
+				if chars != nil && charOffset < len(chars) {
+					end := min(charOffset+pieceLen, len(chars))
+					renderedPiece = renderCharsWithBg(chars[charOffset:end], lipgloss.Color(""))
+				} else {
+					renderedPiece = piece
+				}
+				if i == 0 {
+					sb.WriteString("\n" + indent + styleDim.Render(numStr+"  ") + "  " + renderedPiece)
+				} else {
+					sb.WriteString("\n" + indent + contPrefix + renderedPiece)
+				}
+				charOffset += pieceLen
+			}
+		}
+	}
+	remaining := len(lines) - shown
+	if remaining > 0 {
+		sb.WriteString("\n" + styleDim.Render(fmt.Sprintf("   … +%d lines (press o to expand)", remaining)))
+	}
+	return sb.String()
+}
+
 // ToolExpanded renders the tool call header plus ⎿-prefixed output lines.
 // Long output lines are pre-wrapped with a hanging indent.
-func ToolExpanded(tc session.ToolCall, width int) string {
-	header := ToolLine(tc, width)
+func ToolExpanded(tc session.ToolCall, width int, rootDir string) string {
+	header := ToolLine(tc, width, rootDir)
 	if tc.Result == nil {
 		return header
+	}
+	if (tc.Name == "Edit" || tc.Name == "Write") && !tc.Result.IsError {
+		if diff, filePath, oldText, newText := buildEditDiff(tc); diff != nil {
+			added, removed := diffStats(diff)
+			ctx := diffWithContext(diff, 3)
+			oldTokens := tokenizeCharsLines(filePath, oldText)
+			newTokens := tokenizeCharsLines(filePath, newText)
+			var sb strings.Builder
+			sb.WriteString(header)
+			sb.WriteString("\n  " + styleDim.Render("⎿") + "  " + diffSummaryStr(added, removed))
+			sb.WriteString(renderDiffLines(ctx, 0, width, oldTokens, newTokens))
+			return sb.String()
+		}
 	}
 	content := strings.TrimRight(tc.Result.Content, "\n")
 	if content == "" {

@@ -29,6 +29,7 @@ var (
 type Options struct {
 	Width         int
 	ExpandedTools map[string]bool // set of tool call IDs that are expanded
+	RootDir       string          // project root for relativizing file paths (empty = absolute)
 }
 
 // RenderMarkdown applies basic terminal markdown formatting to assistant text.
@@ -253,9 +254,9 @@ func Message(msg session.Message, opts Options) string {
 				break // SkillBlock in the user message already represents this
 			}
 			if opts.ExpandedTools[b.ID] {
-				sb.WriteString(ToolExpanded(b, opts.Width))
+				sb.WriteString(ToolExpanded(b, opts.Width, opts.RootDir))
 			} else {
-				sb.WriteString(ToolCollapsedPreview(b, opts.Width))
+				sb.WriteString(ToolCollapsedPreview(b, opts.Width, opts.RootDir))
 			}
 			sb.WriteString("\n")
 		case session.SkillBlock:
