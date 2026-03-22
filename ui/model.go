@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/viewport"
@@ -144,6 +143,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		m.viewport.Width = msg.Width
 		m.viewport.Height = msg.Height - 2
+		m.toolRenderCache = make(map[string]string)
 		m.refreshViewport()
 
 	case NewLineMsg:
@@ -622,27 +622,14 @@ func insertCursorAt(s string, col int) string {
 	visual := 0
 	inserted := false
 	activeBg := "\x1b[49m" // default: no explicit background
-	i := 0
-	for i < len(s) {
-		// Parse CSI escape sequence (\x1b[ ... final-byte)
-		if s[i] == '\x1b' && i+1 < len(s) && s[i+1] == '[' {
-			j := i + 2
-			for j < len(s) && (s[j] < 0x40 || s[j] > 0x7e) {
-				j++
-			}
-			if j < len(s) {
-				j++ // include the final byte
-			}
-			seq := s[i:j]
-			// Track active background only for SGR sequences (...m).
-			if j > 0 && s[j-1] == 'm' {
-				activeBg = trackBg(activeBg, seq, s[i+2:j-1])
-			}
-			out.WriteString(seq)
-			i = j
-			continue
+
+	walkCSI(s, func(seq string) {
+		// Track active background only for SGR sequences (...m).
+		if len(seq) > 0 && seq[len(seq)-1] == 'm' {
+			activeBg = trackBg(activeBg, seq, seq[2:len(seq)-1])
 		}
-		r, size := utf8.DecodeRuneInString(s[i:])
+		out.WriteString(seq)
+	}, func(r rune) {
 		if visual == col && !inserted {
 			out.WriteString("\x1b[7m") // reverse video cursor
 			out.WriteRune(r)
@@ -653,8 +640,7 @@ func insertCursorAt(s string, col int) string {
 			out.WriteRune(r)
 		}
 		visual++
-		i += size
-	}
+	})
 	if !inserted {
 		out.WriteString("\x1b[7m \x1b[27m\x1b[49m")
 	}

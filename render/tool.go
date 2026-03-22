@@ -24,6 +24,21 @@ var (
 	styleDelPrefix     = lipgloss.NewStyle().Foreground(lipgloss.Color("174")).Background(bgDel)
 )
 
+// diffCacheEntry stores the cached result of buildEditDiff for a ToolCall.
+type diffCacheEntry struct {
+	lines    []diffLine
+	filePath string
+	oldText  string
+	newText  string
+}
+
+var diffCache = map[string]diffCacheEntry{}
+
+// ResetDiffCache clears the diff computation cache. Exported for testing.
+func ResetDiffCache() {
+	diffCache = map[string]diffCacheEntry{}
+}
+
 // displayToolName returns the display name for a tool, mapping internal names
 // to the labels Claude Code shows in its UI (e.g. "Edit" → "Update").
 func displayToolName(name string) string {
@@ -280,16 +295,20 @@ func ExpandTabs(s string) string {
 // Tabs are expanded to spaces so that wrap and char-index calculations use
 // visual column widths.
 func buildEditDiff(tc session.ToolCall) (lines []diffLine, filePath, oldText, newText string) {
-	if tc.Name == "Edit" {
+	if cached, ok := diffCache[tc.ID]; ok {
+		return cached.lines, cached.filePath, cached.oldText, cached.newText
+	}
+	var entry diffCacheEntry
+	switch {
+	case tc.Name == "Edit":
 		old, nw, ok := parseEditArgs(tc.Input)
 		if !ok {
 			return nil, "", "", ""
 		}
 		fp := extractFilePath(tc.Input)
 		old, nw = ExpandTabs(old), ExpandTabs(nw)
-		return computeLineDiff(old, nw), fp, old, nw
-	}
-	if tc.Name == "Write" {
+		entry = diffCacheEntry{computeLineDiff(old, nw), fp, old, nw}
+	case tc.Name == "Write":
 		content, ok := parseWriteContent(tc.Input)
 		if !ok {
 			return nil, "", "", ""
@@ -301,9 +320,12 @@ func buildEditDiff(tc session.ToolCall) (lines []diffLine, filePath, oldText, ne
 		for i, line := range ls {
 			result[i] = diffLine{op: opInsert, text: line, newLine: i + 1}
 		}
-		return result, fp, "", content
+		entry = diffCacheEntry{result, fp, "", content}
+	default:
+		return nil, "", "", ""
 	}
-	return nil, "", "", ""
+	diffCache[tc.ID] = entry
+	return entry.lines, entry.filePath, entry.oldText, entry.newText
 }
 
 // extractFilePath returns the file_path field from a tool's input JSON.

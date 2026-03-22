@@ -3,29 +3,14 @@ package ui
 import (
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 // ansiStrip removes all CSI escape sequences from s, returning only visible text.
 func ansiStrip(s string) string {
 	var out strings.Builder
-	i := 0
-	for i < len(s) {
-		if s[i] == '\x1b' && i+1 < len(s) && s[i+1] == '[' {
-			j := i + 2
-			for j < len(s) && (s[j] < 0x40 || s[j] > 0x7e) {
-				j++
-			}
-			if j < len(s) {
-				j++
-			}
-			i = j
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(s[i:])
+	walkCSI(s, nil, func(r rune) {
 		out.WriteRune(r)
-		i += size
-	}
+	})
 	return out.String()
 }
 
@@ -45,23 +30,9 @@ func highlightSearchInLine(line, query string, isCurrent bool) string {
 		offset int
 	}
 	var vis []visChar
-	i := 0
-	for i < len(line) {
-		if line[i] == '\x1b' && i+1 < len(line) && line[i+1] == '[' {
-			j := i + 2
-			for j < len(line) && (line[j] < 0x40 || line[j] > 0x7e) {
-				j++
-			}
-			if j < len(line) {
-				j++
-			}
-			i = j
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(line[i:])
-		vis = append(vis, visChar{r: r, offset: i})
-		i += size
-	}
+	walkCSIWithOffset(line, nil, func(r rune, offset int) {
+		vis = append(vis, visChar{r: r, offset: offset})
+	})
 	if len(vis) == 0 {
 		return line
 	}
@@ -107,30 +78,15 @@ func highlightSearchInLine(line, query string, isCurrent bool) string {
 	var out strings.Builder
 	activeBg := "\x1b[49m"
 	bgAtMatchStart := "\x1b[49m"
-	i = 0
 	visIdx := 0
 	spanIdx := 0
 
-	for i < len(line) {
-		if line[i] == '\x1b' && i+1 < len(line) && line[i+1] == '[' {
-			j := i + 2
-			for j < len(line) && (line[j] < 0x40 || line[j] > 0x7e) {
-				j++
-			}
-			if j < len(line) {
-				j++
-			}
-			seq := line[i:j]
-			if len(seq) > 0 && seq[len(seq)-1] == 'm' {
-				activeBg = trackBg(activeBg, seq, line[i+2:j-1])
-			}
-			out.WriteString(seq)
-			i = j
-			continue
+	walkCSI(line, func(seq string) {
+		if len(seq) > 0 && seq[len(seq)-1] == 'm' {
+			activeBg = trackBg(activeBg, seq, seq[2:len(seq)-1])
 		}
-
-		r, size := utf8.DecodeRuneInString(line[i:])
-
+		out.WriteString(seq)
+	}, func(r rune) {
 		// Inject start-of-highlight before this rune; snapshot bg at entry.
 		if spanIdx < len(spans) && visIdx == spans[spanIdx].start {
 			bgAtMatchStart = activeBg
@@ -139,7 +95,6 @@ func highlightSearchInLine(line, query string, isCurrent bool) string {
 
 		out.WriteRune(r)
 		visIdx++
-		i += size
 
 		// Inject end-of-highlight after this rune; restore pre-match bg.
 		if spanIdx < len(spans) && visIdx == spans[spanIdx].end {
@@ -147,7 +102,7 @@ func highlightSearchInLine(line, query string, isCurrent bool) string {
 			out.WriteString(bgAtMatchStart)
 			spanIdx++
 		}
-	}
+	})
 
 	return out.String()
 }

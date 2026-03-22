@@ -186,6 +186,7 @@ func TestToolExpanded_ShowsOutput(t *testing.T) {
 }
 
 func TestToolCollapsedPreview_EditShowsDiff(t *testing.T) {
+	diffCache = map[string]diffCacheEntry{}
 	tc := session.ToolCall{
 		ID:   "1",
 		Name: "Edit",
@@ -218,6 +219,7 @@ func TestToolCollapsedPreview_EditShowsDiff(t *testing.T) {
 }
 
 func TestToolExpanded_EditShowsFullDiff(t *testing.T) {
+	diffCache = map[string]diffCacheEntry{}
 	tc := session.ToolCall{
 		ID:   "1",
 		Name: "Edit",
@@ -241,6 +243,7 @@ func TestToolExpanded_EditShowsFullDiff(t *testing.T) {
 }
 
 func TestToolCollapsedPreview_EditError_ShowsNormalContent(t *testing.T) {
+	diffCache = map[string]diffCacheEntry{}
 	tc := session.ToolCall{
 		ID:   "1",
 		Name: "Edit",
@@ -259,6 +262,7 @@ func TestToolCollapsedPreview_EditError_ShowsNormalContent(t *testing.T) {
 }
 
 func TestToolCollapsedPreview_WriteShowsDiff(t *testing.T) {
+	diffCache = map[string]diffCacheEntry{}
 	tc := session.ToolCall{
 		ID:    "1",
 		Name:  "Write",
