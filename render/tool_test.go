@@ -2,6 +2,7 @@ package render
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -176,12 +177,49 @@ func TestToolExpanded_ShowsOutput(t *testing.T) {
 		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
 		Result: &session.ToolResult{Content: "line1\nline2", IsError: false},
 	}
-	out := ToolExpanded(tc, 80, "")
+	out := ToolExpanded(tc, 80, "", 0)
 	if !strings.Contains(out, "⎿") {
 		t.Error("missing ⎿ prefix")
 	}
 	if !strings.Contains(out, "line1") || !strings.Contains(out, "line2") {
 		t.Error("missing output content")
+	}
+}
+
+func TestToolExpanded_PaginatesLongOutput(t *testing.T) {
+	// Build output with 200 lines.
+	var lines []string
+	for i := 0; i < 200; i++ {
+		lines = append(lines, fmt.Sprintf("line%d", i))
+	}
+	tc := session.ToolCall{
+		ID: "1", Name: "Bash",
+		Input:  json.RawMessage(`{"command":"seq 200"}`),
+		Result: &session.ToolResult{Content: strings.Join(lines, "\n"), IsError: false},
+	}
+
+	// With maxLines=50, should truncate and show hint.
+	out := ToolExpanded(tc, 80, "", 50)
+	if !strings.Contains(out, "line0") {
+		t.Error("should show first line")
+	}
+	if strings.Contains(out, "line50") {
+		t.Error("should not show line 50 when maxLines=50")
+	}
+	if !strings.Contains(out, "+150 lines") {
+		t.Errorf("should show remaining count hint, got: %q", out)
+	}
+	if !strings.Contains(out, "press O") {
+		t.Error("should show O key hint")
+	}
+
+	// With maxLines=0, should show all.
+	outFull := ToolExpanded(tc, 80, "", 0)
+	if !strings.Contains(outFull, "line199") {
+		t.Error("maxLines=0 should show all lines")
+	}
+	if strings.Contains(outFull, "+") && strings.Contains(outFull, "lines") {
+		t.Error("maxLines=0 should not show truncation hint")
 	}
 }
 
@@ -230,7 +268,7 @@ func TestToolExpanded_EditShowsFullDiff(t *testing.T) {
 		}`),
 		Result: &session.ToolResult{Content: "The file foo.go has been updated successfully.", IsError: false},
 	}
-	out := ToolExpanded(tc, 80, "")
+	out := ToolExpanded(tc, 80, "", 0)
 	if !strings.Contains(out, "Added 1 line") || !strings.Contains(out, "Removed 1 line") {
 		t.Errorf("expected add/remove summary: %q", out)
 	}
