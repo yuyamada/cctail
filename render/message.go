@@ -28,6 +28,7 @@ var (
 	reInlineCode = regexp.MustCompile("`([^`]+)`")
 	reBold       = regexp.MustCompile(`\*\*(.+?)\*\*|__(.+?)__`)
 	reItalic     = regexp.MustCompile(`\*([^*]+)\*|_([^_]+)_`)
+	reLink       = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
 )
 
 // Options controls how a message is rendered.
@@ -323,6 +324,13 @@ func renderMarkdownLine(line string, width int) string {
 			return styleItalic.Render(sub[1])
 		}
 		return styleItalic.Render(sub[2])
+	})
+	line = reLink.ReplaceAllStringFunc(line, func(m string) string {
+		sub := reLink.FindStringSubmatch(m)
+		if len(sub) < 3 {
+			return m
+		}
+		return sub[2] // URL only, matching Claude Code behavior
 	})
 	return line
 }
