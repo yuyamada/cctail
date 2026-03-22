@@ -317,8 +317,7 @@ func (m Model) View() string {
 
 func (m Model) renderFooter() string {
 	sid := m.cfg.SessionInfo.ShortID
-	parts := fmt.Sprintf("  [%s]  h/l:char  j/k:move  J/K:focus  o/click:expand  C:collapse  f:follow  s:session  q:quit  [L:%d C:%d]",
-		sid, m.cursorLine, m.cursorCol)
+	parts := fmt.Sprintf("  [%s]  [L:%d C:%d]", sid, m.cursorLine, m.cursorCol)
 	if m.followMode {
 		parts += "  [FOLLOW]"
 	}
@@ -394,7 +393,7 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			if m.expandedTools[b.ID] {
 				rendered = render.SkillExpanded(b, m.width-1) + "\n"
 			} else {
-				rendered = render.SkillLine(b) + "\n"
+				rendered = render.SkillCollapsedPreview(b) + "\n"
 			}
 			if b.ID == m.focusedID {
 				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(lipgloss.Color("114")))
