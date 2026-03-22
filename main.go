@@ -105,6 +105,11 @@ func run(sessionPath string) (done bool, err error) {
 	})
 	m.LoadMessages(messages)
 
+	// Clear the visible screen area so the shell command line that launched
+	// cctail doesn't appear at the top of the TUI. The scrollback buffer is
+	// preserved so tmux copy mode can still scroll through past output.
+	fmt.Print("\033[2J\033[H")
+
 	p := tea.NewProgram(m, tea.WithMouseCellMotion())
 
 	if watcher.IsPolling() {
