@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 	"github.com/muesli/reflow/wrap"
 	"github.com/yuyamada/cctail/session"
@@ -76,7 +77,7 @@ func renderMarkdownSegment(text string, width int) string {
 				i++
 				tableLines = append(tableLines, lines[i])
 			}
-			sb.WriteString(renderTable(tableLines))
+			sb.WriteString(renderTable(tableLines, width))
 			sb.WriteByte('\n')
 		} else {
 			sb.WriteString(renderMarkdownLine(line, width))
@@ -122,7 +123,8 @@ func isSeparatorRow(cells []string) bool {
 }
 
 // renderTable renders a slice of markdown table lines as an aligned terminal table.
-func renderTable(lines []string) string {
+// maxWidth constrains total width; columns are capped and long cells truncated with "…".
+func renderTable(lines []string, maxWidth int) string {
 	// Find the separator row index (e.g. |---|---|).
 	sepIdx := -1
 	for i, line := range lines {
@@ -172,6 +174,24 @@ func renderTable(lines []string) string {
 		}
 	}
 
+	// Cap column widths so the total table fits within maxWidth.
+	// Total width = (numCols+1) border chars + numCols*2 spaces + sum(colWidths).
+	if maxWidth > 0 {
+		overhead := numCols*3 + 1
+		budget := maxWidth - overhead
+		if budget > 0 && numCols > 0 {
+			maxColWidth := budget / numCols
+			if maxColWidth < 3 {
+				maxColWidth = 3
+			}
+			for j := range colWidths {
+				if colWidths[j] > maxColWidth {
+					colWidths[j] = maxColWidth
+				}
+			}
+		}
+	}
+
 	border := styleTableBorder.Render("│")
 
 	// Build a horizontal rule for a given left/mid/right corner set.
@@ -183,28 +203,68 @@ func renderTable(lines []string) string {
 		return styleTableBorder.Render(left + strings.Join(parts, mid) + right)
 	}
 
+	// cellDisplayLines renders inline markdown on the full cell text first,
+	// then wraps the ANSI-coded result (reflow is ANSI-aware), and finally
+	// pads each line to colWidth. Header cells get styleTableHeader applied.
+	cellDisplayLines := func(cell string, colWidth int, isHeader bool) []string {
+		formatted := renderMarkdownLine(cell, 0)
+		var lines []string
+		if colWidth > 0 {
+			lines = strings.Split(wrap.String(formatted, colWidth), "\n")
+		} else {
+			lines = []string{formatted}
+		}
+		result := make([]string, len(lines))
+		for i, line := range lines {
+			// Strip ANSI codes for visual width calculation, then pad.
+			vw := runewidth.StringWidth(ansi.Strip(line))
+			padding := strings.Repeat(" ", colWidth-vw)
+			if isHeader {
+				result[i] = styleTableHeader.Render(ansi.Strip(line) + padding)
+			} else {
+				result[i] = line + padding
+			}
+		}
+		return result
+	}
+
 	var sb strings.Builder
 	// Top border.
 	sb.WriteString(hRule("┌", "┬", "┐"))
 	for rowIdx, row := range rows {
-		sb.WriteByte('\n')
-		sb.WriteString(border)
+		// Pre-compute wrapped+formatted lines for every cell in this row.
+		cells := make([][]string, numCols)
+		maxLines := 1
 		for j := 0; j < numCols; j++ {
 			cell := ""
 			if j < len(row.cells) {
 				cell = row.cells[j]
 			}
-			// Pad to column width before applying style (ANSI codes must not affect padding math).
-			padded := cell + strings.Repeat(" ", colWidths[j]-runewidth.StringWidth(cell))
-			if row.isHeader {
-				sb.WriteString(" " + styleTableHeader.Render(padded) + " ")
-			} else {
-				sb.WriteString(" " + padded + " ")
+			cells[j] = cellDisplayLines(cell, colWidths[j], row.isHeader)
+			if len(cells[j]) > maxLines {
+				maxLines = len(cells[j])
 			}
-			sb.WriteString(border)
 		}
+
+		// Render each display line of the row.
+		for lineIdx := 0; lineIdx < maxLines; lineIdx++ {
+			sb.WriteByte('\n')
+			sb.WriteString(border)
+			for j := 0; j < numCols; j++ {
+				var line string
+				if lineIdx < len(cells[j]) {
+					line = cells[j][lineIdx]
+				} else if row.isHeader {
+					line = styleTableHeader.Render(strings.Repeat(" ", colWidths[j]))
+				} else {
+					line = strings.Repeat(" ", colWidths[j])
+				}
+				sb.WriteString(" " + line + " ")
+				sb.WriteString(border)
+			}
+		}
+
 		// Emit a row separator after every row except the last.
-		// (Skip between consecutive header rows, which is an unusual edge case.)
 		if rowIdx < len(rows)-1 && !(row.isHeader && rows[rowIdx+1].isHeader) {
 			sb.WriteByte('\n')
 			sb.WriteString(hRule("├", "┼", "┤"))
@@ -324,8 +384,17 @@ func AssistantText(text string, width int) string {
 		innerWidth = width - 2
 	}
 	rendered := RenderMarkdown(text, innerWidth)
+	// Wrap line-by-line, skipping table rows (box-drawing chars) to avoid breaking them.
 	if innerWidth > 0 {
-		rendered = wrap.String(rendered, innerWidth)
+		var wrappedLines []string
+		for _, line := range strings.Split(rendered, "\n") {
+			if strings.ContainsAny(line, "│┌└├┤┼┬┴┐┘") {
+				wrappedLines = append(wrappedLines, line)
+			} else {
+				wrappedLines = append(wrappedLines, wrap.String(line, innerWidth))
+			}
+		}
+		rendered = strings.Join(wrappedLines, "\n")
 	}
 	lines := strings.Split(rendered, "\n")
 	var sb strings.Builder
