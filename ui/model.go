@@ -66,6 +66,9 @@ type Model struct {
 	searchQuery   string // active search string (empty = no search)
 	searchMatches []int  // line indices (one per line) with at least one match
 	searchIdx     int    // current match index (-1 = none)
+
+	// Filter state
+	filterMode FilterMode // active message type filter
 }
 
 // toolCacheKey returns a cache key for a tool call render, encoding all inputs
@@ -352,6 +355,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.refreshViewport()
 			return m, nil
+		case msg.String() == "1":
+			m.filterMode = FilterAll
+			m.refreshViewport()
+			return m, nil
+		case msg.String() == "2":
+			m.filterMode = FilterUser
+			m.refreshViewport()
+			return m, nil
+		case msg.String() == "3":
+			m.filterMode = FilterAssistant
+			m.refreshViewport()
+			return m, nil
+		case msg.String() == "4":
+			m.filterMode = FilterTools
+			m.refreshViewport()
+			return m, nil
 		case msg.String() == "s":
 			m.switchSession = true
 			return m, tea.Quit
@@ -399,6 +418,9 @@ func (m Model) renderFooter() string {
 	if m.statusLabel != "" {
 		parts += "  [" + m.statusLabel + "]"
 	}
+	if label := m.filterMode.FilterLabel(); label != "" {
+		parts += "  [filter: " + label + "]"
+	}
 	return style.Render(parts)
 }
 
@@ -413,6 +435,9 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 		}
 	}
 	for blockIdx, block := range msg.Blocks {
+		if !shouldRenderBlock(m.filterMode, msg, block) {
+			continue
+		}
 		switch b := block.(type) {
 		case session.TextBlock:
 			textID := fmt.Sprintf("%s-%d", msg.UUID, blockIdx)
