@@ -35,16 +35,48 @@ func TestScrollUpDisablesFollow(t *testing.T) {
 	}
 }
 
-func TestFollowToggle(t *testing.T) {
+func TestDownAtBottomEnablesFollow(t *testing.T) {
 	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
-	// Disable follow first via ↑.
+	m.AddMessage(makeMsg(session.RoleAssistant, "hello"))
+	// Disable follow via ↑.
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
 	m = updated.(ui.Model)
-	// Re-enable with f.
-	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
+	if m.FollowMode() {
+		t.Fatal("follow should be off after ↑")
+	}
+	// Press G to go to bottom — should re-enable follow.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("G")})
 	m = updated.(ui.Model)
 	if !m.FollowMode() {
-		t.Error("f key should re-enable follow mode")
+		t.Error("G should re-enable follow mode")
+	}
+	// Disable again, then press j at last line — should re-enable.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m = updated.(ui.Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("G")})
+	m = updated.(ui.Model)
+	// Now at bottom with follow on; disable follow manually for test.
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	m = updated.(ui.Model)
+	// Go back to last line with j
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("G")})
+	m = updated.(ui.Model)
+	m2 := m
+	// Press j once more while already at bottom
+	updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+	m2 = updated.(ui.Model)
+	if !m2.FollowMode() {
+		t.Error("j at bottom should enable follow mode")
+	}
+}
+
+func TestFKeyNoLongerTogglesFollow(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	// Follow is on by default; pressing f should NOT toggle it off.
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("f")})
+	m2 := updated.(ui.Model)
+	if !m2.FollowMode() {
+		t.Error("f key should no longer toggle follow mode")
 	}
 }
 
