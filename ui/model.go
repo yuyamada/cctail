@@ -335,7 +335,7 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			if m.expandedTools[b.ID] {
 				rendered = render.ToolExpanded(b, m.width-1) + "\n"
 			} else {
-				rendered = render.ToolLine(b, m.width-1, false) + "\n"
+				rendered = render.ToolCollapsedPreview(b, m.width-1) + "\n"
 			}
 			if b.ID == m.focusedID {
 				var bulletColor lipgloss.Color
@@ -369,6 +369,14 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			rendered := render.InterruptLine(b) + "\n"
 			if b.ID == m.focusedID {
 				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(lipgloss.Color("8")))
+			} else {
+				rendered = padLines(rendered, m.width)
+			}
+			add(rendered, b.ID)
+		case session.CommandBlock:
+			rendered := render.CommandLine(b, m.width) + "\n"
+			if b.ID == m.focusedID {
+				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle())
 			} else {
 				rendered = padLines(rendered, m.width)
 			}

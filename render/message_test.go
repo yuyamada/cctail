@@ -319,3 +319,29 @@ func TestSkillExpanded_TrimsTrailingNewlines(t *testing.T) {
 		t.Errorf("SkillExpanded should trim trailing newlines: %q", out)
 	}
 }
+
+func TestCommandLine_ContainsMarkerAndName(t *testing.T) {
+	cb := session.CommandBlock{ID: "command-0", Name: "/clear"}
+	out := render.CommandLine(cb, 80)
+	if !strings.Contains(out, "❯") {
+		t.Errorf("CommandLine should contain ❯ marker: %q", out)
+	}
+	if !strings.Contains(out, "/clear") {
+		t.Errorf("CommandLine should contain command name: %q", out)
+	}
+}
+
+func TestMessage_CommandBlock(t *testing.T) {
+	cb := session.CommandBlock{ID: "command-0", Name: "/clear"}
+	msg := session.Message{
+		Role:   session.RoleUser,
+		Blocks: []session.Block{cb},
+	}
+	out := render.Message(msg, render.Options{Width: 80})
+	if !strings.Contains(out, "❯") {
+		t.Errorf("Message with CommandBlock should contain ❯: %q", out)
+	}
+	if !strings.Contains(out, "/clear") {
+		t.Errorf("Message with CommandBlock should contain command name: %q", out)
+	}
+}

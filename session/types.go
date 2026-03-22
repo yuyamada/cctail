@@ -9,7 +9,7 @@ import (
 type Role int
 
 const (
-	RoleUser      Role = iota
+	RoleUser Role = iota
 	RoleAssistant
 )
 
@@ -74,6 +74,15 @@ type InterruptBlock struct {
 }
 
 func (i InterruptBlock) blockType() string { return "interrupt" }
+
+// CommandBlock represents a local Claude Code command (e.g. /clear) entered by the user.
+// It replaces the raw XML-tagged text that Claude Code records in the session JSONL.
+type CommandBlock struct {
+	ID   string
+	Name string // e.g. "/clear"
+}
+
+func (c CommandBlock) blockType() string { return "command" }
 
 // SessionInfo describes a discovered JSONL session file.
 type SessionInfo struct {

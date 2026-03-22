@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var reCommandName = regexp.MustCompile(`<command-name>(.+?)</command-name>`)
 
 // rawEntry is the top-level JSONL line structure.
 type rawEntry struct {
@@ -39,6 +42,7 @@ type Parser struct {
 	lastUpdatedTool      *ToolCall
 	skillCount           int
 	interruptCount       int
+	commandCount         int
 	pendingInterruptBlock *InterruptBlock
 }
 
@@ -133,6 +137,20 @@ func (p *Parser) parseLine(line []byte) (msg Message, isToolResult bool, err err
 			p.interruptCount++
 			p.pendingInterruptBlock = &InterruptBlock{ID: id, Text: tb.Text}
 			return msg, true, nil // treat like tool_result: no new message
+		}
+	}
+	// Caveat block: suppress entirely.
+	if msg.Role == RoleUser && len(blocks) == 1 {
+		if tb, ok := blocks[0].(TextBlock); ok {
+			if strings.HasPrefix(tb.Text, "<local-command-caveat>") {
+				return msg, true, nil
+			}
+			if m := reCommandName.FindStringSubmatch(tb.Text); m != nil {
+				id := fmt.Sprintf("command-%d", p.commandCount)
+				p.commandCount++
+				msg.Blocks = []Block{CommandBlock{ID: id, Name: m[1]}}
+				return msg, false, nil
+			}
 		}
 	}
 	return msg, allToolResults, nil

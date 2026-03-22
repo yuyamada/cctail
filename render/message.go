@@ -10,14 +10,14 @@ import (
 )
 
 var (
-	styleCodeBlock    = lipgloss.NewStyle().Foreground(lipgloss.Color("153")).Background(lipgloss.Color("234")).PaddingLeft(1).PaddingRight(1)
-	styleCodeBorder   = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-	styleInlineCode   = lipgloss.NewStyle().Foreground(lipgloss.Color("153"))
-	styleHeader1      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
-	styleHeader2      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("252"))
-	styleHeader3      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("249"))
-	styleBold         = lipgloss.NewStyle().Bold(true)
-	styleItalic       = lipgloss.NewStyle().Italic(true)
+	styleCodeBlock  = lipgloss.NewStyle().Foreground(lipgloss.Color("153")).Background(lipgloss.Color("234")).PaddingLeft(1).PaddingRight(1)
+	styleCodeBorder = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	styleInlineCode = lipgloss.NewStyle().Foreground(lipgloss.Color("153"))
+	styleHeader1    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
+	styleHeader2    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("252"))
+	styleHeader3    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("249"))
+	styleBold       = lipgloss.NewStyle().Bold(true)
+	styleItalic     = lipgloss.NewStyle().Italic(true)
 
 	reCodeFence  = regexp.MustCompile("(?s)```[^\n]*\n(.*?)```")
 	reInlineCode = regexp.MustCompile("`([^`]+)`")
@@ -148,6 +148,18 @@ func UserText(text string, width int) string {
 	return strings.Join(result, "\n")
 }
 
+// CommandLine renders a local Claude Code command (e.g. /clear) with ❯ prefix
+// and gray background, matching UserText visually but with a dim command name.
+func CommandLine(cb session.CommandBlock, width int) string {
+	bgStyle := lipgloss.NewStyle().Background(lipgloss.Color("237"))
+	bgWidth := width - 1
+	if bgWidth > 0 {
+		bgStyle = bgStyle.Width(bgWidth)
+	}
+	name := styleDim.Render(cb.Name)
+	return bgStyle.Render(userPromptMarker + " " + name)
+}
+
 // AssistantText renders an assistant text block with ● prefix and 2-space indent.
 func AssistantText(text string, width int) string {
 	innerWidth := width
@@ -244,7 +256,7 @@ func Message(msg session.Message, opts Options) string {
 			if opts.ExpandedTools[b.ID] {
 				sb.WriteString(ToolExpanded(b, opts.Width))
 			} else {
-				sb.WriteString(ToolLine(b, opts.Width, false))
+				sb.WriteString(ToolCollapsedPreview(b, opts.Width))
 			}
 			sb.WriteString("\n")
 		case session.SkillBlock:
@@ -256,6 +268,9 @@ func Message(msg session.Message, opts Options) string {
 			sb.WriteString("\n")
 		case session.InterruptBlock:
 			sb.WriteString(InterruptLine(b))
+			sb.WriteString("\n")
+		case session.CommandBlock:
+			sb.WriteString(CommandLine(b, opts.Width))
 			sb.WriteString("\n")
 		}
 	}

@@ -127,6 +127,45 @@ func TestParseLine(t *testing.T) {
 	}
 }
 
+func TestParseCommandBlock(t *testing.T) {
+	f, err := os.Open("testdata/with_command.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	msgs, _, err := session.ParseAll(f)
+	if err != nil {
+		t.Fatalf("ParseAll error: %v", err)
+	}
+	if len(msgs) != 1 {
+		t.Fatalf("want 1 message, got %d", len(msgs))
+	}
+	cb, ok := msgs[0].Blocks[0].(session.CommandBlock)
+	if !ok {
+		t.Fatalf("block[0] is not CommandBlock, got %T", msgs[0].Blocks[0])
+	}
+	if cb.Name != "/clear" {
+		t.Errorf("command name: want /clear, got %q", cb.Name)
+	}
+}
+
+func TestParseCaveatSuppressed(t *testing.T) {
+	f, err := os.Open("testdata/with_caveat.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	msgs, _, err := session.ParseAll(f)
+	if err != nil {
+		t.Fatalf("ParseAll error: %v", err)
+	}
+	if len(msgs) != 0 {
+		t.Fatalf("caveat block should be suppressed: got %d messages", len(msgs))
+	}
+}
+
 func TestParseMalformedLine(t *testing.T) {
 	f, err := os.Open("testdata/with_malformed.jsonl")
 	if err != nil {

@@ -123,6 +123,66 @@ func TestToolLine_Error(t *testing.T) {
 	}
 }
 
+func TestToolCollapsedPreview_ShowsPreviewLines(t *testing.T) {
+	content := "line1\nline2\nline3\nline4\nline5"
+	tc := session.ToolCall{
+		ID:     "1",
+		Name:   "Read",
+		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
+		Result: &session.ToolResult{Content: content, IsError: false},
+	}
+	out := ToolCollapsedPreview(tc, 80)
+	// Should show first previewLineCount=3 lines.
+	if !strings.Contains(out, "line1") || !strings.Contains(out, "line2") || !strings.Contains(out, "line3") {
+		t.Errorf("expected first 3 lines in preview: %q", out)
+	}
+	// Should NOT show line4 or line5 (beyond preview window).
+	if strings.Contains(out, "line4") || strings.Contains(out, "line5") {
+		t.Errorf("preview should not show lines beyond previewLineCount: %q", out)
+	}
+	// Should show "… +2 lines" for the 2 remaining lines.
+	if !strings.Contains(out, "+2 lines") {
+		t.Errorf("expected '+2 lines' hint: %q", out)
+	}
+	// Should show ⎿ prefix.
+	if !strings.Contains(out, "⎿") {
+		t.Errorf("expected ⎿ prefix: %q", out)
+	}
+	// Should NOT show [+] affordance.
+	if strings.Contains(out, "[+]") {
+		t.Errorf("collapsed preview should not show [+] affordance: %q", out)
+	}
+}
+
+func TestToolCollapsedPreview_ShortResult(t *testing.T) {
+	// Result with fewer lines than previewLineCount — no "… +N lines" hint.
+	tc := session.ToolCall{
+		ID:     "1",
+		Name:   "Read",
+		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
+		Result: &session.ToolResult{Content: "only line", IsError: false},
+	}
+	out := ToolCollapsedPreview(tc, 80)
+	if !strings.Contains(out, "only line") {
+		t.Errorf("expected result content: %q", out)
+	}
+	if strings.Contains(out, "lines") {
+		t.Errorf("short result should not show '… +N lines': %q", out)
+	}
+}
+
+func TestToolCollapsedPreview_InFlight(t *testing.T) {
+	// In-flight tool (no result) — no preview, no affordance.
+	tc := session.ToolCall{ID: "1", Name: "Bash", Input: json.RawMessage(`{"command":"go test"}`)}
+	out := ToolCollapsedPreview(tc, 80)
+	if strings.Contains(out, "⎿") {
+		t.Errorf("in-flight tool should not show ⎿: %q", out)
+	}
+	if strings.Contains(out, "[+]") || strings.Contains(out, "[-]") {
+		t.Errorf("in-flight tool should not show affordance: %q", out)
+	}
+}
+
 func TestToolExpanded_ShowsOutput(t *testing.T) {
 	tc := session.ToolCall{
 		ID: "1", Name: "Read",
