@@ -151,3 +151,23 @@ func highlightSearchInLine(line, query string, isCurrent bool) string {
 
 	return out.String()
 }
+
+// computeSearchMatches rebuilds searchMatches from m.content using m.searchQuery
+// (case-insensitive, one entry per matching line). Sets searchIdx to 0 if matches
+// exist, -1 otherwise.
+func (m *Model) computeSearchMatches() {
+	m.searchMatches = nil
+	m.searchIdx = -1
+	if m.searchQuery == "" {
+		return
+	}
+	q := strings.ToLower(m.searchQuery)
+	for i, line := range strings.Split(m.content, "\n") {
+		if strings.Contains(strings.ToLower(ansiStrip(line)), q) {
+			m.searchMatches = append(m.searchMatches, i)
+		}
+	}
+	if len(m.searchMatches) > 0 {
+		m.searchIdx = 0
+	}
+}

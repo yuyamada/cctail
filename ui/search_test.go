@@ -113,3 +113,77 @@ func TestHighlightSearchInLineBgRestored(t *testing.T) {
 		t.Errorf("bg color should be restored after match end\ngot: %q", got)
 	}
 }
+
+func TestComputeSearchMatches_EmptyQuery(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.content = "hello world\nfoo bar\nbaz"
+	m.computeSearchMatches()
+	if len(m.searchMatches) != 0 {
+		t.Errorf("empty query should produce no matches, got %v", m.searchMatches)
+	}
+	if m.searchIdx != -1 {
+		t.Errorf("searchIdx should be -1 for empty query, got %d", m.searchIdx)
+	}
+}
+
+func TestComputeSearchMatches_CaseInsensitive(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.content = "Hello World\nfoo BAR\nbaz"
+	m.searchQuery = "hello"
+	m.computeSearchMatches()
+	if len(m.searchMatches) != 1 || m.searchMatches[0] != 0 {
+		t.Errorf("expected match on line 0, got %v", m.searchMatches)
+	}
+	if m.searchIdx != 0 {
+		t.Errorf("searchIdx should be 0 when matches exist, got %d", m.searchIdx)
+	}
+}
+
+func TestComputeSearchMatches_MultiLine(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.content = "foo bar\nhello\nfoo baz\nfoo"
+	m.searchQuery = "foo"
+	m.computeSearchMatches()
+	want := []int{0, 2, 3}
+	if len(m.searchMatches) != len(want) {
+		t.Fatalf("expected matches %v, got %v", want, m.searchMatches)
+	}
+	for i, v := range want {
+		if m.searchMatches[i] != v {
+			t.Errorf("match[%d]: want %d, got %d", i, v, m.searchMatches[i])
+		}
+	}
+}
+
+func TestComputeSearchMatches_DeduplicatesPerLine(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.content = "foo foo foo\nbar"
+	m.searchQuery = "foo"
+	m.computeSearchMatches()
+	if len(m.searchMatches) != 1 || m.searchMatches[0] != 0 {
+		t.Errorf("each matching line should appear once, got %v", m.searchMatches)
+	}
+}
+
+func TestComputeSearchMatches_AnsiContent(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.content = "\x1b[32mhello\x1b[0m world\nfoo bar"
+	m.searchQuery = "hello"
+	m.computeSearchMatches()
+	if len(m.searchMatches) != 1 || m.searchMatches[0] != 0 {
+		t.Errorf("should match on visible text ignoring ANSI, got %v", m.searchMatches)
+	}
+}
+
+func TestComputeSearchMatches_NoMatches(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.content = "hello world"
+	m.searchQuery = "xyz"
+	m.computeSearchMatches()
+	if len(m.searchMatches) != 0 {
+		t.Errorf("no-match query should produce empty slice, got %v", m.searchMatches)
+	}
+	if m.searchIdx != -1 {
+		t.Errorf("searchIdx should be -1 when no matches, got %d", m.searchIdx)
+	}
+}

@@ -61,6 +61,12 @@ type Model struct {
 	switchSession bool
 	cursorLine int // absolute line index into lineMap / content lines
 	cursorCol  int // visual column index within the cursor line
+
+	// Search state
+	searchMode    bool   // true while user is typing the / query
+	searchQuery   string // active search string (empty = no search)
+	searchMatches []int  // line indices (one per line) with at least one match
+	searchIdx     int    // current match index (-1 = none)
 }
 
 // toolCacheKey returns a cache key for a tool call render, encoding all inputs
@@ -92,6 +98,7 @@ func NewModel(cfg Config) Model {
 		keys:          DefaultKeyMap(),
 		width:         cfg.Width,
 		height:        cfg.Height,
+		searchIdx:     -1,
 	}
 }
 
