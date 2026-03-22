@@ -222,6 +222,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.followMode = false
 			m.setViewportContent()
 			return m, nil
+		case msg.Type == tea.KeyEscape && m.searchQuery != "":
+			m.searchQuery = ""
+			m.searchMatches = nil
+			m.searchIdx = -1
+			m.setViewportContent()
+			return m, nil
 		case msg.String() == "n":
 			m.nextMatch() // no-op when searchMatches is empty
 			return m, nil
