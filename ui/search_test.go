@@ -187,3 +187,69 @@ func TestComputeSearchMatches_NoMatches(t *testing.T) {
 		t.Errorf("searchIdx should be -1 when no matches, got %d", m.searchIdx)
 	}
 }
+
+func TestNextMatchWraps(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.searchMatches = []int{0, 5, 10}
+	m.searchIdx = 2 // at last
+
+	m.nextMatch()
+	if m.searchIdx != 0 {
+		t.Errorf("nextMatch at last should wrap to 0, got %d", m.searchIdx)
+	}
+}
+
+func TestPrevMatchWraps(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.searchMatches = []int{0, 5, 10}
+	m.searchIdx = 0 // at first
+
+	m.prevMatch()
+	if m.searchIdx != 2 {
+		t.Errorf("prevMatch at first should wrap to last (2), got %d", m.searchIdx)
+	}
+}
+
+func TestNextMatchNoOp(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.searchMatches = nil
+	m.searchIdx = -1
+
+	m.nextMatch() // should not panic
+	if m.searchIdx != -1 {
+		t.Errorf("nextMatch with no matches should be no-op, got %d", m.searchIdx)
+	}
+}
+
+func TestPrevMatchNoOp(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.searchMatches = nil
+	m.searchIdx = -1
+
+	m.prevMatch() // should not panic
+	if m.searchIdx != -1 {
+		t.Errorf("prevMatch with no matches should be no-op, got %d", m.searchIdx)
+	}
+}
+
+func TestNextMatchAdvances(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.searchMatches = []int{0, 5, 10}
+	m.searchIdx = 0
+
+	m.nextMatch()
+	if m.searchIdx != 1 {
+		t.Errorf("nextMatch should advance to 1, got %d", m.searchIdx)
+	}
+}
+
+func TestPrevMatchDecrements(t *testing.T) {
+	m := NewModel(Config{Width: 80, Height: 24})
+	m.searchMatches = []int{0, 5, 10}
+	m.searchIdx = 2
+
+	m.prevMatch()
+	if m.searchIdx != 1 {
+		t.Errorf("prevMatch should decrement to 1, got %d", m.searchIdx)
+	}
+}

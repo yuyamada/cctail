@@ -171,3 +171,36 @@ func (m *Model) computeSearchMatches() {
 		m.searchIdx = 0
 	}
 }
+
+// scrollToCurrentMatch scrolls the viewport to bring the current match line into
+// view using minimum scroll: if already visible, nothing changes; otherwise snaps
+// to top of viewport.
+func (m *Model) scrollToCurrentMatch() {
+	if m.searchIdx < 0 || m.searchIdx >= len(m.searchMatches) {
+		return
+	}
+	line := m.searchMatches[m.searchIdx]
+	if line < m.viewport.YOffset || line >= m.viewport.YOffset+m.viewport.Height {
+		m.viewport.SetYOffset(line)
+	}
+}
+
+// nextMatch advances to the next search match (wrapping), scrolls, and refreshes.
+func (m *Model) nextMatch() {
+	if len(m.searchMatches) == 0 {
+		return
+	}
+	m.searchIdx = (m.searchIdx + 1) % len(m.searchMatches)
+	m.scrollToCurrentMatch()
+	m.setViewportContent()
+}
+
+// prevMatch moves to the previous search match (wrapping), scrolls, and refreshes.
+func (m *Model) prevMatch() {
+	if len(m.searchMatches) == 0 {
+		return
+	}
+	m.searchIdx = (m.searchIdx - 1 + len(m.searchMatches)) % len(m.searchMatches)
+	m.scrollToCurrentMatch()
+	m.setViewportContent()
+}
