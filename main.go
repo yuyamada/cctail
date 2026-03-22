@@ -105,7 +105,7 @@ func run(sessionPath string) (done bool, err error) {
 	})
 	m.LoadMessages(messages)
 
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	p := tea.NewProgram(m, tea.WithMouseCellMotion())
 
 	if watcher.IsPolling() {
 		p.Send(ui.StatusMsg{Label: "polling"})
