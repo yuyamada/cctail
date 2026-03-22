@@ -115,9 +115,9 @@ func TestMouseClickCollapses(t *testing.T) {
 	m3 := updated.(ui.Model)
 	view3 := m3.View()
 
-	// After collapsing, ⎿ should be gone
-	if strings.Contains(view3, "⎿") {
-		t.Error("second click should collapse tool and remove ⎿ expanded content")
+	// After collapsing, [-] affordance should be gone (collapsed preview still shows ⎿).
+	if strings.Contains(view3, "[-]") {
+		t.Error("second click should collapse tool and remove [-] expanded affordance")
 		t.Logf("view after second click:\n%s\n", view3)
 	}
 }
@@ -172,8 +172,8 @@ func TestTabFocusCyclesBlocks(t *testing.T) {
 	if m2.FocusedID() != "t1" {
 		t.Errorf("first Tab should focus t1, got %q", m2.FocusedID())
 	}
-	if !strings.Contains(m2.View(), "[+]") {
-		t.Error("after Tab, focused tool should show affordance [+]")
+	if strings.Contains(m2.View(), "[-]") {
+		t.Error("after Tab, focused tool should be collapsed (no [-] affordance)")
 	}
 
 	// Second Tab should move focus to next block.
@@ -206,11 +206,11 @@ func TestEnterTogglesExpandedOnFocused(t *testing.T) {
 		t.Error("Enter on focused block should expand it and show output")
 	}
 
-	// Enter again should collapse.
+	// Enter again should collapse (collapsed preview shows ⎿ too, so check [-] is gone).
 	updated, _ = m3.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m4 := updated.(ui.Model)
-	if strings.Contains(m4.View(), "⎿") {
-		t.Error("second Enter should collapse the block")
+	if strings.Contains(m4.View(), "[-]") {
+		t.Error("second Enter should collapse the block ([-] affordance should be gone)")
 	}
 }
 
@@ -234,15 +234,15 @@ func TestCollapseAllKey(t *testing.T) {
 	// Expand via mouse click.
 	updated, _ := m.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 0})
 	m2 := updated.(ui.Model)
-	if !strings.Contains(m2.View(), "⎿") {
-		t.Fatal("setup: expected expanded block with ⎿")
+	if !strings.Contains(m2.View(), "[-]") {
+		t.Fatal("setup: expected expanded block with [-] affordance")
 	}
 
 	// C key should collapse all.
 	updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("C")})
 	m3 := updated.(ui.Model)
-	if strings.Contains(m3.View(), "⎿") {
-		t.Error("C key should collapse all expanded blocks")
+	if strings.Contains(m3.View(), "[-]") {
+		t.Error("C key should collapse all expanded blocks ([-] affordance should be gone)")
 	}
 }
 

@@ -2,6 +2,7 @@ package render
 
 import (
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -127,6 +128,81 @@ func ToolLine(tc session.ToolCall, width int, expanded bool) string {
 		parts[i] = "  " + parts[i]
 	}
 	return strings.Join(parts, "\n")
+}
+
+const previewLineCount = 3
+
+// ToolCollapsedPreview renders the tool header plus up to previewLineCount lines
+// of result as a preview. If the result has more lines, a dim "… +N lines" hint
+// is appended. When tc.Result is nil (in-flight) or empty, only the header is shown.
+func ToolCollapsedPreview(tc session.ToolCall, width int) string {
+	var bullet string
+	switch {
+	case tc.Result == nil:
+		bullet = styleBulletPending.Render("⏺")
+	case tc.Result.IsError:
+		bullet = styleBulletErr.Render("⏺")
+	default:
+		bullet = styleBulletOk.Render("⏺")
+	}
+
+	args := extractArgs(tc.Input)
+	name := styleToolName.Render(tc.Name)
+	argsStr := "(" + args + ")"
+	header := bullet + " " + name + argsStr
+
+	if width > 2 {
+		wrapped := wrap.String(header, width)
+		parts := strings.Split(wrapped, "\n")
+		if len(parts) > 1 {
+			for i := 1; i < len(parts); i++ {
+				parts[i] = "  " + parts[i]
+			}
+			header = strings.Join(parts, "\n")
+		}
+	}
+
+	if tc.Result == nil {
+		return header
+	}
+
+	content := strings.TrimRight(tc.Result.Content, "\n")
+	if content == "" {
+		return header
+	}
+
+	lines := strings.Split(content, "\n")
+	shown := previewLineCount
+	if shown > len(lines) {
+		shown = len(lines)
+	}
+
+	var sb strings.Builder
+	sb.WriteString(header)
+	for i := 0; i < shown; i++ {
+		sb.WriteString("\n")
+		if i == 0 {
+			pieces := wrapPieces(lines[i], width-7)
+			sb.WriteString("  " + styleDim.Render("⎿") + "  " + pieces[0])
+			for _, p := range pieces[1:] {
+				sb.WriteString("\n       " + p)
+			}
+		} else {
+			pieces := wrapPieces(lines[i], width-5)
+			sb.WriteString("     " + pieces[0])
+			for _, p := range pieces[1:] {
+				sb.WriteString("\n     " + p)
+			}
+		}
+	}
+
+	remaining := len(lines) - shown
+	if remaining > 0 {
+		sb.WriteString("\n")
+		sb.WriteString(styleDim.Render(fmt.Sprintf("   … +%d lines", remaining)))
+	}
+
+	return sb.String()
 }
 
 // ToolExpanded renders the tool call header plus ⎿-prefixed output lines.

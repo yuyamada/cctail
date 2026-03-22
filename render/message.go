@@ -256,7 +256,7 @@ func Message(msg session.Message, opts Options) string {
 			if opts.ExpandedTools[b.ID] {
 				sb.WriteString(ToolExpanded(b, opts.Width))
 			} else {
-				sb.WriteString(ToolLine(b, opts.Width, false))
+				sb.WriteString(ToolCollapsedPreview(b, opts.Width))
 			}
 			sb.WriteString("\n")
 		case session.SkillBlock:
