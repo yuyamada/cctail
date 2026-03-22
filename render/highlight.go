@@ -26,6 +26,52 @@ type tokenizedChar struct {
 	bold bool
 }
 
+// highlightCodeLines tokenizes code using the named language (e.g. "go", "python")
+// and returns a per-line slice of tokenizedChar ready for renderCharsWithBg.
+// Falls back to plain text if the language is unrecognised.
+func highlightCodeLines(lang, code string) [][]tokenizedChar {
+	if code == "" {
+		return nil
+	}
+	lexer := lexers.Get(lang)
+	if lexer == nil {
+		lexer = lexers.Fallback
+	}
+	lexer = chroma.Coalesce(lexer)
+
+	it, err := lexer.Tokenise(nil, code)
+	if err != nil {
+		rawLines := strings.Split(code, "\n")
+		result := make([][]tokenizedChar, len(rawLines))
+		for i, l := range rawLines {
+			for _, r := range l {
+				result[i] = append(result[i], tokenizedChar{r: r})
+			}
+		}
+		return result
+	}
+
+	var lines [][]tokenizedChar
+	var current []tokenizedChar
+	for token := it(); token != chroma.EOF; token = it() {
+		entry := syntaxStyle.Get(token.Type)
+		var fg lipgloss.Color
+		if entry.Colour.IsSet() {
+			fg = lipgloss.Color(entry.Colour.String())
+		}
+		bold := entry.Bold == chroma.Yes
+		for _, r := range token.Value {
+			if r == '\n' {
+				lines = append(lines, current)
+				current = nil
+			} else {
+				current = append(current, tokenizedChar{r: r, fg: fg, bold: bold})
+			}
+		}
+	}
+	return append(lines, current)
+}
+
 // tokenizeCharsLines tokenizes text using the lexer for filename and returns
 // a per-line slice of tokenizedChar (newlines are used as line separators only).
 func tokenizeCharsLines(filename, text string) [][]tokenizedChar {
@@ -71,6 +117,35 @@ func tokenizeCharsLines(filename, text string) [][]tokenizedChar {
 	}
 	lines = append(lines, current)
 	return lines
+}
+
+// renderCharsPlain renders tokenized chars with only foreground colors (no background).
+func renderCharsPlain(chars []tokenizedChar) string {
+	type run struct {
+		text string
+		fg   lipgloss.Color
+		bold bool
+	}
+	var runs []run
+	for _, c := range chars {
+		if len(runs) > 0 && runs[len(runs)-1].fg == c.fg && runs[len(runs)-1].bold == c.bold {
+			runs[len(runs)-1].text += string(c.r)
+		} else {
+			runs = append(runs, run{text: string(c.r), fg: c.fg, bold: c.bold})
+		}
+	}
+	var sb strings.Builder
+	for _, r := range runs {
+		s := lipgloss.NewStyle()
+		if r.fg != "" {
+			s = s.Foreground(r.fg)
+		}
+		if r.bold {
+			s = s.Bold(true)
+		}
+		sb.WriteString(s.Render(r.text))
+	}
+	return sb.String()
 }
 
 // renderCharsWithBg renders tokenized chars with a uniform background color,

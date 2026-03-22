@@ -1,25 +1,29 @@
 package render
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/mattn/go-runewidth"
 	"github.com/muesli/reflow/wrap"
 	"github.com/yuyamada/cctail/session"
 )
 
 var (
-	styleCodeBlock  = lipgloss.NewStyle().Foreground(lipgloss.Color("153")).Background(lipgloss.Color("234")).PaddingLeft(1).PaddingRight(1)
-	styleCodeBorder = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-	styleInlineCode = lipgloss.NewStyle().Foreground(lipgloss.Color("153"))
-	styleHeader1    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
-	styleHeader2    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("252"))
-	styleHeader3    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("249"))
-	styleBold       = lipgloss.NewStyle().Bold(true)
-	styleItalic     = lipgloss.NewStyle().Italic(true)
+	styleCodeBlock   = lipgloss.NewStyle().Foreground(lipgloss.Color("153")).Background(lipgloss.Color("234")).PaddingLeft(1).PaddingRight(1)
+	styleCodeBorder  = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	styleInlineCode  = lipgloss.NewStyle().Foreground(lipgloss.Color("153"))
+	styleHeader1     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
+	styleHeader2     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("252"))
+	styleHeader3     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("249"))
+	styleBold        = lipgloss.NewStyle().Bold(true)
+	styleItalic      = lipgloss.NewStyle().Italic(true)
+	styleTableHeader = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
+	styleTableBorder  = lipgloss.NewStyle()
 
-	reCodeFence  = regexp.MustCompile("(?s)```[^\n]*\n(.*?)```")
+	reCodeFence  = regexp.MustCompile("(?s)```([^\n]*)\n(.*?)```")
 	reInlineCode = regexp.MustCompile("`([^`]+)`")
 	reBold       = regexp.MustCompile(`\*\*(.+?)\*\*|__(.+?)__`)
 	reItalic     = regexp.MustCompile(`\*([^*]+)\*|_([^_]+)_`)
@@ -33,7 +37,7 @@ type Options struct {
 }
 
 // RenderMarkdown applies basic terminal markdown formatting to assistant text.
-// It handles fenced code blocks, headers, bold, italic, and inline code.
+// It handles fenced code blocks, tables, headers, bold, italic, and inline code.
 func RenderMarkdown(text string, width int) string {
 	// Split on fenced code blocks to process them separately.
 	parts := reCodeFence.Split(text, -1)
@@ -41,23 +45,175 @@ func RenderMarkdown(text string, width int) string {
 
 	var sb strings.Builder
 	for i, part := range parts {
-		// Render non-code text line by line.
-		for _, line := range strings.Split(part, "\n") {
-			rendered := renderMarkdownLine(line, width)
-			sb.WriteString(rendered)
-			sb.WriteByte('\n')
-		}
+		// Render non-code text, treating tables as multi-line blocks.
+		sb.WriteString(renderMarkdownSegment(part, width))
 		// Insert the code block if one follows this part.
 		if i < len(matches) {
-			code := strings.TrimRight(matches[i][1], "\n")
-			border := styleCodeBorder.Render("│")
-			for _, codeLine := range strings.Split(code, "\n") {
-				sb.WriteString(border + " " + styleCodeBlock.Render(codeLine))
+			lang := strings.TrimSpace(matches[i][1])
+			code := strings.TrimRight(matches[i][2], "\n")
+			charLines := highlightCodeLines(lang, code)
+			for _, chars := range charLines {
+				sb.WriteString(renderCharsPlain(chars))
 				sb.WriteByte('\n')
 			}
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.Trim(sb.String(), "\n")
+}
+
+// renderMarkdownSegment processes a non-code text segment, collecting consecutive
+// table rows into blocks before rendering them, and handling all other lines normally.
+func renderMarkdownSegment(text string, width int) string {
+	var sb strings.Builder
+	lines := strings.Split(text, "\n")
+	i := 0
+	for i < len(lines) {
+		line := lines[i]
+		if isTableRow(line) {
+			// Collect all consecutive table lines.
+			tableLines := []string{line}
+			for i+1 < len(lines) && isTableRow(lines[i+1]) {
+				i++
+				tableLines = append(tableLines, lines[i])
+			}
+			sb.WriteString(renderTable(tableLines))
+			sb.WriteByte('\n')
+		} else {
+			sb.WriteString(renderMarkdownLine(line, width))
+			sb.WriteByte('\n')
+		}
+		i++
+	}
+	return sb.String()
+}
+
+// isTableRow returns true if line looks like a markdown table row (starts and ends with |).
+func isTableRow(line string) bool {
+	t := strings.TrimSpace(line)
+	return len(t) >= 2 && strings.HasPrefix(t, "|") && strings.HasSuffix(t, "|")
+}
+
+// parseTableRow splits a markdown table row into trimmed cell strings.
+func parseTableRow(line string) []string {
+	t := strings.TrimSpace(line)
+	t = t[1 : len(t)-1] // strip leading and trailing |
+	parts := strings.Split(t, "|")
+	cells := make([]string, len(parts))
+	for i, p := range parts {
+		cells[i] = strings.TrimSpace(p)
+	}
+	return cells
+}
+
+// isSeparatorRow returns true if all cells contain only dashes and colons (alignment row).
+func isSeparatorRow(cells []string) bool {
+	if len(cells) == 0 {
+		return false
+	}
+	for _, cell := range cells {
+		if !strings.Contains(cell, "-") {
+			return false
+		}
+		if strings.Trim(cell, "-: ") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// renderTable renders a slice of markdown table lines as an aligned terminal table.
+func renderTable(lines []string) string {
+	// Find the separator row index (e.g. |---|---|).
+	sepIdx := -1
+	for i, line := range lines {
+		if isSeparatorRow(parseTableRow(line)) {
+			sepIdx = i
+			break
+		}
+	}
+
+	type tableRow struct {
+		cells    []string
+		isHeader bool
+	}
+
+	// Parse rows, skipping the separator.
+	var rows []tableRow
+	for i, line := range lines {
+		if i == sepIdx {
+			continue
+		}
+		rows = append(rows, tableRow{
+			cells:    parseTableRow(line),
+			isHeader: sepIdx > 0 && i < sepIdx,
+		})
+	}
+	if len(rows) == 0 {
+		return strings.Join(lines, "\n")
+	}
+
+	// Determine column count.
+	numCols := 0
+	for _, row := range rows {
+		if len(row.cells) > numCols {
+			numCols = len(row.cells)
+		}
+	}
+
+	// Calculate max visual width per column (runewidth handles CJK double-width chars).
+	colWidths := make([]int, numCols)
+	for _, row := range rows {
+		for j, cell := range row.cells {
+			if j < numCols {
+				if w := runewidth.StringWidth(cell); w > colWidths[j] {
+					colWidths[j] = w
+				}
+			}
+		}
+	}
+
+	border := styleTableBorder.Render("│")
+
+	// Build a horizontal rule for a given left/mid/right corner set.
+	hRule := func(left, mid, right string) string {
+		var parts []string
+		for _, w := range colWidths {
+			parts = append(parts, strings.Repeat("─", w+2))
+		}
+		return styleTableBorder.Render(left + strings.Join(parts, mid) + right)
+	}
+
+	var sb strings.Builder
+	// Top border.
+	sb.WriteString(hRule("┌", "┬", "┐"))
+	for rowIdx, row := range rows {
+		sb.WriteByte('\n')
+		sb.WriteString(border)
+		for j := 0; j < numCols; j++ {
+			cell := ""
+			if j < len(row.cells) {
+				cell = row.cells[j]
+			}
+			// Pad to column width before applying style (ANSI codes must not affect padding math).
+			padded := cell + strings.Repeat(" ", colWidths[j]-runewidth.StringWidth(cell))
+			if row.isHeader {
+				sb.WriteString(" " + styleTableHeader.Render(padded) + " ")
+			} else {
+				sb.WriteString(" " + padded + " ")
+			}
+			sb.WriteString(border)
+		}
+		// Emit a row separator after every row except the last.
+		// (Skip between consecutive header rows, which is an unusual edge case.)
+		if rowIdx < len(rows)-1 && !(row.isHeader && rows[rowIdx+1].isHeader) {
+			sb.WriteByte('\n')
+			sb.WriteString(hRule("├", "┼", "┤"))
+		}
+	}
+	// Bottom border.
+	sb.WriteByte('\n')
+	sb.WriteString(hRule("└", "┴", "┘"))
+	return sb.String()
 }
 
 // renderMarkdownLine applies formatting to a single non-code line.
@@ -191,11 +347,21 @@ func InterruptLine(ib session.InterruptBlock) string {
 	return "  " + styleDim.Render("⎿") + "  " + styleDim.Render("Interrupted")
 }
 
-// SkillLine renders a collapsed skill injection as a single line.
+// SkillLine renders the skill header as a single line (used as the header
+// inside SkillExpanded as well).
 func SkillLine(sk session.SkillBlock) string {
 	bullet := styleBulletSkill.Render("⏺")
 	name := styleToolName.Render("Skill") + "(" + sk.Name + ")"
 	return bullet + " " + name
+}
+
+// SkillCollapsedPreview renders a skill as a header line plus a line-count
+// hint so the user knows it can be expanded with "o".
+func SkillCollapsedPreview(sk session.SkillBlock) string {
+	header := SkillLine(sk)
+	n := strings.Count(strings.TrimRight(sk.Content, "\n"), "\n") + 1
+	hint := "\n" + styleDim.Render(fmt.Sprintf("   … +%d lines (press o to expand)", n))
+	return header + hint
 }
 
 // SkillExpanded renders the skill header plus ⎿-prefixed content lines.
@@ -263,7 +429,7 @@ func Message(msg session.Message, opts Options) string {
 			if opts.ExpandedTools[b.ID] {
 				sb.WriteString(SkillExpanded(b, opts.Width))
 			} else {
-				sb.WriteString(SkillLine(b))
+				sb.WriteString(SkillCollapsedPreview(b))
 			}
 			sb.WriteString("\n")
 		case session.InterruptBlock:
