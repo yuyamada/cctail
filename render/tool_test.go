@@ -60,34 +60,9 @@ func TestExtractArgs_Empty(t *testing.T) {
 	}
 }
 
-func TestToolLine_AffordanceSuffix(t *testing.T) {
-	tc := session.ToolCall{
-		ID: "1", Name: "Read",
-		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
-		Result: &session.ToolResult{Content: "ok", IsError: false},
-	}
-	collapsed := ToolLine(tc, 80, false)
-	if !strings.Contains(collapsed, "[+]") {
-		t.Errorf("collapsed tool should show [+]: %q", collapsed)
-	}
-	expanded := ToolLine(tc, 80, true)
-	if !strings.Contains(expanded, "[-]") {
-		t.Errorf("expanded tool should show [-]: %q", expanded)
-	}
-}
-
-func TestToolLine_PendingNoAffordance(t *testing.T) {
-	// In-flight tools (no result) should show no [+]/[-] affordance.
-	tc := session.ToolCall{ID: "1", Name: "Read", Input: json.RawMessage(`{"file_path":"foo.go"}`)}
-	line := ToolLine(tc, 80, false)
-	if strings.Contains(line, "[+]") || strings.Contains(line, "[-]") {
-		t.Errorf("in-flight tool should not show affordance: %q", line)
-	}
-}
-
 func TestToolLine_Pending(t *testing.T) {
 	tc := session.ToolCall{ID: "1", Name: "Read", Input: json.RawMessage(`{"file_path":"foo.go"}`)}
-	line := ToolLine(tc, 80, false)
+	line := ToolLine(tc, 80)
 	if !strings.Contains(line, "Read") {
 		t.Error("missing tool name")
 	}
@@ -102,7 +77,7 @@ func TestToolLine_Success(t *testing.T) {
 		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
 		Result: &session.ToolResult{Content: "ok", IsError: false},
 	}
-	line := ToolLine(tc, 80, false)
+	line := ToolLine(tc, 80)
 	if !strings.Contains(line, "Read") {
 		t.Error("missing tool name")
 	}
@@ -114,7 +89,7 @@ func TestToolLine_Error(t *testing.T) {
 		Input:  json.RawMessage(`{"command":"bad cmd"}`),
 		Result: &session.ToolResult{Content: "error", IsError: true},
 	}
-	line := ToolLine(tc, 80, false)
+	line := ToolLine(tc, 80)
 	if !strings.Contains(line, "Bash") {
 		t.Error("missing tool name")
 	}
@@ -127,8 +102,8 @@ func TestToolCollapsedPreview_ShowsPreviewLines(t *testing.T) {
 	content := "line1\nline2\nline3\nline4\nline5"
 	tc := session.ToolCall{
 		ID:     "1",
-		Name:   "Read",
-		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
+		Name:   "Bash",
+		Input:  json.RawMessage(`{"command":"echo hi"}`),
 		Result: &session.ToolResult{Content: content, IsError: false},
 	}
 	out := ToolCollapsedPreview(tc, 80)
@@ -148,9 +123,21 @@ func TestToolCollapsedPreview_ShowsPreviewLines(t *testing.T) {
 	if !strings.Contains(out, "⎿") {
 		t.Errorf("expected ⎿ prefix: %q", out)
 	}
-	// Should NOT show [+] affordance.
-	if strings.Contains(out, "[+]") {
-		t.Errorf("collapsed preview should not show [+] affordance: %q", out)
+}
+
+func TestToolCollapsedPreview_EmptyResult(t *testing.T) {
+	tc := session.ToolCall{
+		ID:     "1",
+		Name:   "Bash",
+		Input:  json.RawMessage(`{"command":"true"}`),
+		Result: &session.ToolResult{Content: "", IsError: false},
+	}
+	out := ToolCollapsedPreview(tc, 80)
+	if !strings.Contains(out, "No output") {
+		t.Errorf("empty result should show 'No output': %q", out)
+	}
+	if !strings.Contains(out, "⎿") {
+		t.Errorf("empty result should still show ⎿ prefix: %q", out)
 	}
 }
 
@@ -158,8 +145,8 @@ func TestToolCollapsedPreview_ShortResult(t *testing.T) {
 	// Result with fewer lines than previewLineCount — no "… +N lines" hint.
 	tc := session.ToolCall{
 		ID:     "1",
-		Name:   "Read",
-		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
+		Name:   "Bash",
+		Input:  json.RawMessage(`{"command":"echo hi"}`),
 		Result: &session.ToolResult{Content: "only line", IsError: false},
 	}
 	out := ToolCollapsedPreview(tc, 80)

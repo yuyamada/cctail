@@ -183,34 +183,47 @@ func TestTabFocusCyclesBlocks(t *testing.T) {
 		t.Errorf("second Tab should focus t2, got %q", m3.FocusedID())
 	}
 
-	// Tab from last block should wrap back to first.
+	// Tab from last block should stay at last (no wrap).
 	updated, _ = m3.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("J")})
 	m4 := updated.(ui.Model)
-	if m4.FocusedID() != "t1" {
-		t.Errorf("Tab should wrap from last to first, got %q", m4.FocusedID())
+	if m4.FocusedID() != "t2" {
+		t.Errorf("Tab at last block should stay at t2, got %q", m4.FocusedID())
 	}
 }
 
-func TestEnterTogglesExpandedOnFocused(t *testing.T) {
+func TestOKeyTogglesExpandedOnFocused(t *testing.T) {
+	// Use a 5-line result so expanded (all lines) vs collapsed (3-line preview) is distinguishable.
 	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
-	m.AddMessage(makeToolMsg("t1", "Read"))
+	msg := session.Message{
+		UUID: "t1",
+		Role: session.RoleAssistant,
+		Blocks: []session.Block{
+			session.ToolCall{
+				ID:     "t1",
+				Name:   "Read",
+				Input:  json.RawMessage(`{"file_path":"foo.go"}`),
+				Result: &session.ToolResult{Content: "line1\nline2\nline3\nline4\nline5", IsError: false},
+			},
+		},
+	}
+	m.AddMessage(msg)
 
-	// Tab to focus first block.
+	// J to focus first block.
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("J")})
 	m2 := updated.(ui.Model)
 
-	// Enter should expand it.
-	updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	// o should expand: all 5 lines visible, "line4"/"line5" appear.
+	updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
 	m3 := updated.(ui.Model)
-	if !strings.Contains(m3.View(), "⎿") || !strings.Contains(m3.View(), "output") {
-		t.Error("Enter on focused block should expand it and show output")
+	if !strings.Contains(m3.View(), "line4") || !strings.Contains(m3.View(), "line5") {
+		t.Error("o on focused block should expand it and show all output lines")
 	}
 
-	// Enter again should collapse (collapsed preview shows ⎿ too, so check [-] is gone).
-	updated, _ = m3.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	// o again should collapse: preview shows only 3 lines, "line4"/"line5" gone.
+	updated, _ = m3.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("o")})
 	m4 := updated.(ui.Model)
-	if strings.Contains(m4.View(), "[-]") {
-		t.Error("second Enter should collapse the block ([-] affordance should be gone)")
+	if strings.Contains(m4.View(), "line4") || strings.Contains(m4.View(), "line5") {
+		t.Error("second o should collapse the block, hiding lines beyond preview window")
 	}
 }
 
@@ -228,21 +241,34 @@ func TestShiftTabFromNoFocusSelectsLast(t *testing.T) {
 }
 
 func TestCollapseAllKey(t *testing.T) {
+	// Use a 5-line result so expanded vs collapsed is distinguishable.
 	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
-	m.AddMessage(makeToolMsg("t1", "Read"))
+	msg := session.Message{
+		UUID: "t1",
+		Role: session.RoleAssistant,
+		Blocks: []session.Block{
+			session.ToolCall{
+				ID:     "t1",
+				Name:   "Read",
+				Input:  json.RawMessage(`{"file_path":"foo.go"}`),
+				Result: &session.ToolResult{Content: "line1\nline2\nline3\nline4\nline5", IsError: false},
+			},
+		},
+	}
+	m.AddMessage(msg)
 
-	// Expand via mouse click.
+	// Expand via mouse click; expanded shows all 5 lines.
 	updated, _ := m.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 0})
 	m2 := updated.(ui.Model)
-	if !strings.Contains(m2.View(), "[-]") {
-		t.Fatal("setup: expected expanded block with [-] affordance")
+	if !strings.Contains(m2.View(), "line4") || !strings.Contains(m2.View(), "line5") {
+		t.Fatal("setup: expected expanded block showing all lines")
 	}
 
-	// C key should collapse all.
+	// C key should collapse all; preview shows only 3 lines.
 	updated, _ = m2.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("C")})
 	m3 := updated.(ui.Model)
-	if strings.Contains(m3.View(), "[-]") {
-		t.Error("C key should collapse all expanded blocks ([-] affordance should be gone)")
+	if strings.Contains(m3.View(), "line4") || strings.Contains(m3.View(), "line5") {
+		t.Error("C key should collapse all expanded blocks")
 	}
 }
 

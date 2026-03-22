@@ -212,7 +212,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if len(ids) > 0 {
 				m.followMode = false
 				idx := focusedIndex(ids, m.focusedID)
-				m.focusedID = ids[(idx+1)%len(ids)]
+				next := idx + 1
+				if idx == -1 {
+					next = 0 // no focus: go to first
+				} else if next >= len(ids) {
+					next = len(ids) - 1 // at last: stay
+				}
+				m.focusedID = ids[next]
 				m.moveCursorToBlock(m.focusedID)
 				m.refreshViewport()
 				m.scrollToBlock(m.focusedID)
@@ -222,9 +228,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			ids := m.blockOrder()
 			if len(ids) > 0 {
 				m.followMode = false
-				// Use 0 as the "not found" sentinel so (0-1+N)%N = N-1 wraps to last.
-				idx := focusedIndexOrFirst(ids, m.focusedID)
-				m.focusedID = ids[(idx-1+len(ids))%len(ids)]
+				idx := focusedIndex(ids, m.focusedID)
+				var next int
+				if idx == -1 {
+					next = len(ids) - 1 // no focus: go to last
+				} else if idx == 0 {
+					next = 0 // at first: stay
+				} else {
+					next = idx - 1
+				}
+				m.focusedID = ids[next]
 				m.moveCursorToBlock(m.focusedID)
 				m.refreshViewport()
 				m.scrollToBlock(m.focusedID)
@@ -288,7 +301,7 @@ func (m Model) View() string {
 
 func (m Model) renderFooter() string {
 	sid := m.cfg.SessionInfo.ShortID
-	parts := fmt.Sprintf("  [%s]  h/l:char  j/k:move  J/K:focus  enter/click:expand  C:collapse  f:follow  s:session  q:quit  [L:%d C:%d]",
+	parts := fmt.Sprintf("  [%s]  h/l:char  j/k:move  J/K:focus  o/click:expand  C:collapse  f:follow  s:session  q:quit  [L:%d C:%d]",
 		sid, m.cursorLine, m.cursorCol)
 	if m.followMode {
 		parts += "  [FOLLOW]"
@@ -357,7 +370,7 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			if m.expandedTools[b.ID] {
 				rendered = render.SkillExpanded(b, m.width-1) + "\n"
 			} else {
-				rendered = render.SkillLine(b, false) + "\n"
+				rendered = render.SkillLine(b) + "\n"
 			}
 			if b.ID == m.focusedID {
 				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(lipgloss.Color("114")))

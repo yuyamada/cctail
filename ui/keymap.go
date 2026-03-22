@@ -26,7 +26,7 @@ func DefaultKeyMap() KeyMap {
 		Bottom:      key.NewBinding(key.WithKeys("G")),
 		FocusNext:   key.NewBinding(key.WithKeys("J")),
 		FocusPrev:   key.NewBinding(key.WithKeys("K")),
-		Expand:      key.NewBinding(key.WithKeys("enter")),
+		Expand:      key.NewBinding(key.WithKeys("o")),
 		CollapseAll: key.NewBinding(key.WithKeys("C")),
 		Follow:      key.NewBinding(key.WithKeys("f")),
 		Session:     key.NewBinding(key.WithKeys("s")),

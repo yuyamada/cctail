@@ -284,7 +284,7 @@ func TestRenderMarkdown_PlainText(t *testing.T) {
 
 func TestSkillLine_ContainsBulletAndName(t *testing.T) {
 	sk := session.SkillBlock{ID: "skill-0", Name: "superpowers:brainstorming", Content: "Base directory for this skill: /path"}
-	out := render.SkillLine(sk, false)
+	out := render.SkillLine(sk)
 	if !strings.Contains(out, "⏺") {
 		t.Errorf("SkillLine should contain ⏺: %q", out)
 	}

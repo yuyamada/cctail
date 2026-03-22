@@ -191,17 +191,16 @@ func InterruptLine(ib session.InterruptBlock) string {
 }
 
 // SkillLine renders a collapsed skill injection as a single line.
-// expanded controls the [+]/[-] affordance suffix.
-func SkillLine(sk session.SkillBlock, expanded bool) string {
+func SkillLine(sk session.SkillBlock) string {
 	bullet := styleBulletSkill.Render("⏺")
 	name := styleToolName.Render("Skill") + "(" + sk.Name + ")"
-	return bullet + " " + name + expandAffordance(expanded, true)
+	return bullet + " " + name
 }
 
 // SkillExpanded renders the skill header plus ⎿-prefixed content lines.
 // width is used to pre-wrap long output lines with a hanging indent.
 func SkillExpanded(sk session.SkillBlock, width int) string {
-	header := SkillLine(sk, true)
+	header := SkillLine(sk)
 	content := strings.TrimRight(sk.Content, "\n")
 	var b strings.Builder
 	b.WriteString(header)
@@ -263,7 +262,7 @@ func Message(msg session.Message, opts Options) string {
 			if opts.ExpandedTools[b.ID] {
 				sb.WriteString(SkillExpanded(b, opts.Width))
 			} else {
-				sb.WriteString(SkillLine(b, false))
+				sb.WriteString(SkillLine(b))
 			}
 			sb.WriteString("\n")
 		case session.InterruptBlock:
