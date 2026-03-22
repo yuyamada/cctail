@@ -1,14 +1,19 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/yuyamada/cctail/render"
 	"github.com/yuyamada/cctail/session"
 )
+
+var styleFocusBorder = lipgloss.NewStyle().Foreground(lipgloss.Color("33"))
 
 // NewLineMsg carries a newly parsed message from the watcher.
 type NewLineMsg struct {
@@ -43,9 +48,10 @@ type Config struct {
 type Model struct {
 	cfg           Config
 	messages      []session.Message
-	content       string // cached rendered viewport content
+	content       string // cached rendered viewport content (no cursor markup)
 	lineMap       []string
 	expandedTools map[string]bool
+	focusedID     string // block ID of keyboard-focused block; "" = no focus
 	followMode    bool
 	statusLabel   string
 	viewport      viewport.Model
@@ -53,6 +59,8 @@ type Model struct {
 	width         int
 	height        int
 	switchSession bool
+	cursorLine int // absolute line index into lineMap / content lines
+	cursorCol  int // visual column index within the cursor line
 }
 
 // NewModel creates a Model with follow mode on and no messages.
@@ -74,6 +82,9 @@ func NewModel(cfg Config) Model {
 
 // FollowMode reports whether follow mode is active.
 func (m Model) FollowMode() bool { return m.followMode }
+
+// FocusedID returns the ID of the currently keyboard-focused block, or "" if none.
+func (m Model) FocusedID() string { return m.focusedID }
 
 // SwitchSession reports whether the model quit via the 's' key (session switch).
 func (m Model) SwitchSession() bool { return m.switchSession }
@@ -99,7 +110,7 @@ func (m *Model) AddMessage(msg session.Message) {
 	}
 	m.content += c
 	m.lineMap = append(m.lineMap, lines...)
-	m.viewport.SetContent(m.content)
+	m.setViewportContent()
 }
 
 func (m Model) Init() tea.Cmd { return nil }
@@ -152,16 +163,107 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		switch {
+		case msg.String() == "j" || msg.Type == tea.KeyDown:
+			// Skip blank separator lines (lineMap entry == "") between messages.
+			next := m.cursorLine + 1
+			for next < len(m.lineMap) && m.lineMap[next] == "" {
+				next++
+			}
+			if next < len(m.lineMap) {
+				m.cursorLine = next
+				m.cursorCol = 0
+				m.focusedID = m.lineMap[next]
+				// Scroll viewport down if cursor went off-screen
+				if m.cursorLine >= m.viewport.YOffset+m.viewport.Height {
+					m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
+				}
+				m.refreshViewport()
+			}
+			return m, nil
 		case msg.String() == "k" || msg.Type == tea.KeyUp:
 			m.followMode = false
-			m.viewport.LineUp(1)
-		case msg.String() == "j" || msg.Type == tea.KeyDown:
-			m.viewport.LineDown(1)
+			// Skip blank separator lines (lineMap entry == "") between messages.
+			prev := m.cursorLine - 1
+			for prev >= 0 && m.lineMap[prev] == "" {
+				prev--
+			}
+			if prev >= 0 {
+				m.cursorLine = prev
+				m.cursorCol = 0
+				m.focusedID = m.lineMap[prev]
+				// Scroll viewport up if cursor went off-screen
+				if m.cursorLine < m.viewport.YOffset {
+					m.viewport.SetYOffset(m.cursorLine)
+				}
+				m.refreshViewport()
+			}
+			return m, nil
+		case msg.String() == "l":
+			m.cursorCol++
+			m.setViewportContent()
+			return m, nil
+		case msg.String() == "h":
+			if m.cursorCol > 0 {
+				m.cursorCol--
+			}
+			m.setViewportContent()
+			return m, nil
+		case key.Matches(msg, m.keys.FocusNext):
+			ids := m.blockOrder()
+			if len(ids) > 0 {
+				m.followMode = false
+				idx := focusedIndex(ids, m.focusedID)
+				m.focusedID = ids[(idx+1)%len(ids)]
+				m.moveCursorToBlock(m.focusedID)
+				m.refreshViewport()
+				m.scrollToBlock(m.focusedID)
+			}
+			return m, nil
+		case key.Matches(msg, m.keys.FocusPrev):
+			ids := m.blockOrder()
+			if len(ids) > 0 {
+				m.followMode = false
+				// Use 0 as the "not found" sentinel so (0-1+N)%N = N-1 wraps to last.
+				idx := focusedIndexOrFirst(ids, m.focusedID)
+				m.focusedID = ids[(idx-1+len(ids))%len(ids)]
+				m.moveCursorToBlock(m.focusedID)
+				m.refreshViewport()
+				m.scrollToBlock(m.focusedID)
+			}
+			return m, nil
+		case key.Matches(msg, m.keys.Expand):
+			m.toggleExpand(m.focusedID)
+			return m, nil
+		case key.Matches(msg, m.keys.CollapseAll):
+			m.expandedTools = make(map[string]bool)
+			m.focusedID = ""
+			m.refreshViewport()
+			return m, nil
 		case msg.String() == "g":
+			m.cursorLine = 0
+			m.cursorCol = 0
+			m.followMode = false
 			m.viewport.GotoTop()
+			if len(m.lineMap) > 0 {
+				m.focusedID = m.lineMap[0]
+			}
+			m.refreshViewport()
+			return m, nil
 		case msg.String() == "G":
 			m.viewport.GotoBottom()
+			// Place cursor at the last non-empty line of content.
+			last := len(m.lineMap) - 1
+			for last > 0 && m.lineMap[last] == "" {
+				last--
+			}
+			m.cursorLine = last
+			m.cursorCol = 0
 			m.followMode = true
+			if last >= 0 {
+				m.focusedID = m.lineMap[last]
+			}
+			m.refreshViewport()
+			return m, nil
 		case msg.String() == "f":
 			m.followMode = !m.followMode
 			if m.followMode {
@@ -187,7 +289,8 @@ func (m Model) View() string {
 
 func (m Model) renderFooter() string {
 	sid := m.cfg.SessionInfo.ShortID
-	parts := "  [" + sid + "]  j/k:scroll  click:expand  f:follow  s:session  q:quit"
+	parts := fmt.Sprintf("  [%s]  h/l:char  j/k:move  J/K:focus  enter/click:expand  C:collapse  f:follow  s:session  q:quit  [L:%d C:%d]",
+		sid, m.cursorLine, m.cursorCol)
 	if m.followMode {
 		parts += "  [FOLLOW]"
 	}
@@ -207,39 +310,58 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			lineMap = append(lineMap, toolID)
 		}
 	}
-	for _, block := range msg.Blocks {
+	for blockIdx, block := range msg.Blocks {
 		switch b := block.(type) {
 		case session.TextBlock:
+			textID := fmt.Sprintf("%s-%d", msg.UUID, blockIdx)
+			var rendered string
 			if msg.Role == session.RoleUser {
-				add(render.UserText(b.Text, m.width)+"\n", "")
+				// UserText already renders at width-1 (bgWidth = width-1), so pass m.width as-is.
+				rendered = render.UserText(b.Text, m.width) + "\n"
 			} else {
-				add(render.AssistantText(b.Text, m.width)+"\n", "")
+				rendered = render.AssistantText(b.Text, m.width-1) + "\n"
 			}
+			if textID == m.focusedID {
+				rendered = m.applyFocusBorder(rendered)
+			} else {
+				rendered = padLines(rendered, m.width)
+			}
+			add(rendered, textID)
 		case session.ToolCall:
 			if b.Name == "Skill" {
 				break // SkillBlock in the user message already represents this
 			}
 			var rendered string
 			if m.expandedTools[b.ID] {
-				rendered = render.ToolExpanded(b, m.width) + "\n"
+				rendered = render.ToolExpanded(b, m.width-1) + "\n"
 			} else {
-				rendered = render.ToolLine(b, m.width) + "\n"
+				rendered = render.ToolLine(b, m.width-1, false) + "\n"
+			}
+			if b.ID == m.focusedID {
+				rendered = m.applyFocusBorder(rendered)
+			} else {
+				rendered = padLines(rendered, m.width)
 			}
 			add(rendered, b.ID)
 		case session.SkillBlock:
 			var rendered string
 			if m.expandedTools[b.ID] {
-				rendered = render.SkillExpanded(b) + "\n"
+				rendered = render.SkillExpanded(b, m.width-1) + "\n"
 			} else {
-				rendered = render.SkillLine(b) + "\n"
+				rendered = render.SkillLine(b, false) + "\n"
+			}
+			if b.ID == m.focusedID {
+				rendered = m.applyFocusBorder(rendered)
+			} else {
+				rendered = padLines(rendered, m.width)
 			}
 			add(rendered, b.ID)
 		case session.InterruptBlock:
-			var rendered string
-			if m.expandedTools[b.ID] {
-				rendered = render.InterruptExpanded(b) + "\n"
+			rendered := render.InterruptLine(b) + "\n"
+			if b.ID == m.focusedID {
+				rendered = m.applyFocusBorder(rendered)
 			} else {
-				rendered = render.InterruptLine(b) + "\n"
+				rendered = padLines(rendered, m.width)
 			}
 			add(rendered, b.ID)
 		}
@@ -268,24 +390,251 @@ func (m *Model) refreshViewport() {
 
 	m.content = sb.String()
 	m.lineMap = lineMap
-	m.viewport.SetContent(m.content)
+	m.setViewportContent()
+}
+
+// snapFocusToViewport moves focusedID to the first visible focusable block when
+// the focused block has scrolled off-screen. Called after every viewport scroll.
+func (m *Model) snapFocusToViewport() {
+	if m.focusedID == "" {
+		return
+	}
+	// Check whether the focused block's first line is within the visible window.
+	for i, id := range m.lineMap {
+		if id == m.focusedID {
+			if i >= m.viewport.YOffset && i < m.viewport.YOffset+m.viewport.Height {
+				return // still visible — nothing to do
+			}
+			break // off-screen
+		}
+	}
+	// Off-screen: move focus to the first focusable block visible in the viewport.
+	seen := map[string]bool{}
+	for i, id := range m.lineMap {
+		if i < m.viewport.YOffset || i >= m.viewport.YOffset+m.viewport.Height {
+			continue
+		}
+		if id != "" && !seen[id] {
+			seen[id] = true
+			m.focusedID = id
+			m.refreshViewport()
+			return
+		}
+	}
+	// No focusable block visible (e.g. pure-text region) — clear focus.
+	m.focusedID = ""
+	m.refreshViewport()
+}
+
+// padLines prepends a leading space and pads each line to exactly width visual
+// columns. The leading space mirrors the ▌ column used by applyFocusBorder so
+// all lines share a consistent first-column indicator. rendered must end with "\n".
+func padLines(rendered string, width int) string {
+	if width <= 0 {
+		return rendered
+	}
+	content := rendered[:len(rendered)-1] // strip trailing \n
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		line = " " + line // leading space matching ▌ column
+		if w := lipgloss.Width(line); w < width {
+			line = line + strings.Repeat(" ", width-w)
+		}
+		lines[i] = line
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// applyFocusBorder prefixes each content line of rendered with a colored ▌ marker,
+// padding content to m.width-1 first so the total visual width equals m.width.
+// rendered must end with "\n" (as all block renders do).
+func (m *Model) applyFocusBorder(rendered string) string {
+	marker := styleFocusBorder.Render("▌")
+	contentWidth := m.width - 1
+	content := rendered[:len(rendered)-1] // strip trailing \n
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		if contentWidth > 0 {
+			if w := lipgloss.Width(line); w < contentWidth {
+				line = line + strings.Repeat(" ", contentWidth-w)
+			}
+		}
+		lines[i] = marker + line
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// setViewportContent sets the viewport content from m.content with cursor highlight applied.
+func (m *Model) setViewportContent() {
+	lines := strings.Split(m.content, "\n")
+	if m.cursorLine >= 0 && m.cursorLine < len(lines) {
+		lines[m.cursorLine] = insertCursorAt(lines[m.cursorLine], m.cursorCol)
+	}
+	m.viewport.SetContent(strings.Join(lines, "\n"))
+}
+
+// insertCursorAt wraps the character at visual column col with a yellow
+// background cursor highlight. ANSI CSI sequences are skipped when counting
+// visual columns. The active background color before the cursor position is
+// tracked and restored after the cursor character so surrounding styles are
+// preserved (e.g. user-prompt background color).
+func insertCursorAt(s string, col int) string {
+	var out strings.Builder
+	visual := 0
+	inserted := false
+	activeBg := "\x1b[49m" // default: no explicit background
+	i := 0
+	for i < len(s) {
+		// Parse CSI escape sequence (\x1b[ ... final-byte)
+		if s[i] == '\x1b' && i+1 < len(s) && s[i+1] == '[' {
+			j := i + 2
+			for j < len(s) && (s[j] < 0x40 || s[j] > 0x7e) {
+				j++
+			}
+			if j < len(s) {
+				j++ // include the final byte
+			}
+			seq := s[i:j]
+			// Track active background only for SGR sequences (...m).
+			if j > 0 && s[j-1] == 'm' {
+				activeBg = trackBg(activeBg, seq, s[i+2:j-1])
+			}
+			out.WriteString(seq)
+			i = j
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if visual == col && !inserted {
+			out.WriteString("\x1b[48;5;3m") // yellow cursor background
+			out.WriteRune(r)
+			out.WriteString(activeBg) // restore the background that was active before cursor
+			inserted = true
+		} else {
+			out.WriteRune(r)
+		}
+		visual++
+		i += size
+	}
+	if !inserted {
+		out.WriteString("\x1b[48;5;3m \x1b[49m")
+	}
+	return out.String()
+}
+
+// trackBg returns the updated active-background ANSI sequence after seeing seq.
+// inner is the content between "\x1b[" and "m" in seq.
+func trackBg(current, seq, inner string) string {
+	switch inner {
+	case "", "0":
+		return "\x1b[49m" // full SGR reset → default bg
+	case "49":
+		return "\x1b[49m" // explicit bg reset
+	}
+	// 256-color or 24-bit bg: \x1b[48;5;Nm or \x1b[48;2;R;G;Bm
+	if len(inner) >= 3 && inner[:3] == "48;" {
+		return seq
+	}
+	// Standard bg colors: 40-47 (normal) or 100-107 (bright) — single number only
+	n := 0
+	onlyDigits := true
+	for _, ch := range inner {
+		if ch >= '0' && ch <= '9' {
+			n = n*10 + int(ch-'0')
+		} else {
+			onlyDigits = false
+			break
+		}
+	}
+	if onlyDigits && ((n >= 40 && n <= 47) || (n >= 100 && n <= 107)) {
+		return seq
+	}
+	return current
+}
+
+// focusedIndex returns the index of current in ids, or -1 if not found.
+// Tab (FocusNext) uses -1 as the sentinel so (-1+1)%N = 0 starts at the first block.
+func focusedIndex(ids []string, current string) int {
+	for i, id := range ids {
+		if id == current {
+			return i
+		}
+	}
+	return -1
+}
+
+// focusedIndexOrFirst returns the index of current in ids, or 0 if not found.
+// Shift+Tab (FocusPrev) uses 0 as the sentinel so (0-1+N)%N = N-1 wraps to the last block.
+func focusedIndexOrFirst(ids []string, current string) int {
+	for i, id := range ids {
+		if id == current {
+			return i
+		}
+	}
+	return 0
+}
+
+// blockOrder returns the IDs of all focusable blocks in document order,
+// including text blocks (which use synthetic IDs).
+func (m *Model) blockOrder() []string {
+	var ids []string
+	for _, msg := range m.messages {
+		for blockIdx, block := range msg.Blocks {
+			var id string
+			switch b := block.(type) {
+			case session.TextBlock:
+				_ = b
+				id = fmt.Sprintf("%s-%d", msg.UUID, blockIdx)
+			case session.ToolCall:
+				if b.Name != "Skill" {
+					id = b.ID
+				}
+			case session.SkillBlock:
+				id = b.ID
+			case session.InterruptBlock:
+				id = b.ID
+			}
+			if id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+// scrollToBlock scrolls the viewport to show the first line of the given block
+// if it is not currently visible.
+func (m *Model) scrollToBlock(id string) {
+	for i, v := range m.lineMap {
+		if v == id {
+			if i < m.viewport.YOffset || i >= m.viewport.YOffset+m.viewport.Height {
+				m.viewport.SetYOffset(i)
+			}
+			return
+		}
+	}
+}
+
+// moveCursorToBlock moves cursorLine/cursorCol to the first line of the given block.
+func (m *Model) moveCursorToBlock(id string) {
+	for i, v := range m.lineMap {
+		if v == id {
+			m.cursorLine = i
+			m.cursorCol = 0
+			return
+		}
+	}
 }
 
 func (m *Model) toggleExpand(id string) {
 	if id == "" {
 		return
 	}
+	nowExpanded := !m.expandedTools[id]
 	savedOffset := m.viewport.YOffset
-	m.expandedTools[id] = !m.expandedTools[id]
+	m.expandedTools[id] = nowExpanded
 	m.refreshViewport()
-	m.viewport.SetYOffset(savedOffset)
 
-	if m.followMode {
-		m.viewport.GotoBottom()
-		return
-	}
-
-	// Find first line of this tool call in lineMap
+	// Find first line of this block in the updated lineMap.
 	toolFirstLine := -1
 	for i, v := range m.lineMap {
 		if v == id {
@@ -293,7 +642,25 @@ func (m *Model) toggleExpand(id string) {
 			break
 		}
 	}
-	if toolFirstLine >= 0 && toolFirstLine >= savedOffset+m.viewport.Height {
-		m.viewport.SetYOffset(toolFirstLine)
+
+	if nowExpanded && toolFirstLine >= 0 {
+		// Expanded: keep the block at its current viewport row so content grows downward.
+		// Only scroll if the block's first line was above the visible area.
+		if toolFirstLine < savedOffset {
+			m.viewport.SetYOffset(toolFirstLine)
+		} else {
+			m.viewport.SetYOffset(savedOffset)
+		}
+		m.cursorLine = toolFirstLine
+		m.cursorCol = 0
+	} else {
+		// Collapsed: restore the offset the user was at.
+		m.viewport.SetYOffset(savedOffset)
+		if m.followMode {
+			m.viewport.GotoBottom()
+		} else if toolFirstLine >= 0 && toolFirstLine >= savedOffset+m.viewport.Height {
+			// Block scrolled below viewport — bring it into view.
+			m.viewport.SetYOffset(toolFirstLine)
+		}
 	}
 }

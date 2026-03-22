@@ -115,22 +115,37 @@ func renderMarkdownLine(line string, width int) string {
 const userPromptMarker = "\x1b[38;5;239m❯\x1b[39m"
 
 // UserText renders a user text block with ❯ prefix and subtle background.
-// Each line is rendered individually to avoid trailing reset codes appearing
-// as a separate viewport line.
+// Long original lines are pre-wrapped with a 2-space hanging indent so that
+// continuation lines align under the text (not the ❯ marker).
 func UserText(text string, width int) string {
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	style := lipgloss.NewStyle().Background(lipgloss.Color("237"))
-	if width > 1 {
-		style = style.Width(width - 1) // -1 prevents trailing reset from overflowing to next terminal row
+	origLines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	bgStyle := lipgloss.NewStyle().Background(lipgloss.Color("237"))
+	bgWidth := width - 1
+	if bgWidth > 0 {
+		bgStyle = bgStyle.Width(bgWidth)
 	}
-	for i, line := range lines {
-		if i == 0 {
-			lines[i] = style.Render(userPromptMarker + " " + line)
+	// Available content width after the 2-char visual prefix ("❯ " or "  ").
+	contentWidth := bgWidth - 2
+
+	var result []string
+	first := true
+	for _, origLine := range origLines {
+		var pieces []string
+		if contentWidth > 0 {
+			pieces = strings.Split(wrap.String(origLine, contentWidth), "\n")
 		} else {
-			lines[i] = style.Render("  " + line)
+			pieces = []string{origLine}
+		}
+		for _, p := range pieces {
+			if first {
+				result = append(result, bgStyle.Render(userPromptMarker+" "+p))
+				first = false
+			} else {
+				result = append(result, bgStyle.Render("  "+p))
+			}
 		}
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(result, "\n")
 }
 
 // AssistantText renders an assistant text block with ● prefix and 2-space indent.
@@ -163,33 +178,49 @@ func InterruptLine(ib session.InterruptBlock) string {
 	return "  " + styleDim.Render("⎿") + "  " + styleDim.Render("Interrupted")
 }
 
-// InterruptExpanded is an alias for InterruptLine — interrupts always show both lines.
-func InterruptExpanded(ib session.InterruptBlock) string {
-	return InterruptLine(ib)
-}
-
 // SkillLine renders a collapsed skill injection as a single line.
-func SkillLine(sk session.SkillBlock) string {
+// expanded controls the [+]/[-] affordance suffix.
+func SkillLine(sk session.SkillBlock, expanded bool) string {
 	bullet := styleBulletSkill.Render("⏺")
-	name := styleToolName.Render("Skill") + "("+sk.Name+")"
-	return bullet + " " + name
+	name := styleToolName.Render("Skill") + "(" + sk.Name + ")"
+	return bullet + " " + name + expandAffordance(expanded, true)
 }
 
 // SkillExpanded renders the skill header plus ⎿-prefixed content lines.
-func SkillExpanded(sk session.SkillBlock) string {
-	header := SkillLine(sk)
+// width is used to pre-wrap long output lines with a hanging indent.
+func SkillExpanded(sk session.SkillBlock, width int) string {
+	header := SkillLine(sk, true)
 	content := strings.TrimRight(sk.Content, "\n")
 	var b strings.Builder
 	b.WriteString(header)
 	for i, line := range strings.Split(content, "\n") {
 		b.WriteString("\n")
 		if i == 0 {
-			b.WriteString("  " + styleDim.Render("⎿") + "  " + line)
+			// "  ⎿  " = 7 visual chars; wrap content at width-7
+			pieces := wrapPieces(line, width-7)
+			b.WriteString("  " + styleDim.Render("⎿") + "  " + pieces[0])
+			for _, p := range pieces[1:] {
+				b.WriteString("\n       " + p)
+			}
 		} else {
-			b.WriteString("     " + line)
+			// "     " = 5 visual chars; wrap content at width-5
+			pieces := wrapPieces(line, width-5)
+			b.WriteString("     " + pieces[0])
+			for _, p := range pieces[1:] {
+				b.WriteString("\n     " + p)
+			}
 		}
 	}
 	return b.String()
+}
+
+// wrapPieces wraps s at contentWidth and returns the resulting pieces.
+// Returns []string{s} if contentWidth is 0 or negative (no wrap).
+func wrapPieces(s string, contentWidth int) []string {
+	if contentWidth <= 0 {
+		return []string{s}
+	}
+	return strings.Split(wrap.String(s, contentWidth), "\n")
 }
 
 // Message renders a single Message to a string ready for the viewport.
@@ -213,22 +244,18 @@ func Message(msg session.Message, opts Options) string {
 			if opts.ExpandedTools[b.ID] {
 				sb.WriteString(ToolExpanded(b, opts.Width))
 			} else {
-				sb.WriteString(ToolLine(b, opts.Width))
+				sb.WriteString(ToolLine(b, opts.Width, false))
 			}
 			sb.WriteString("\n")
 		case session.SkillBlock:
 			if opts.ExpandedTools[b.ID] {
-				sb.WriteString(SkillExpanded(b))
+				sb.WriteString(SkillExpanded(b, opts.Width))
 			} else {
-				sb.WriteString(SkillLine(b))
+				sb.WriteString(SkillLine(b, false))
 			}
 			sb.WriteString("\n")
 		case session.InterruptBlock:
-			if opts.ExpandedTools[b.ID] {
-				sb.WriteString(InterruptExpanded(b))
-			} else {
-				sb.WriteString(InterruptLine(b))
-			}
+			sb.WriteString(InterruptLine(b))
 			sb.WriteString("\n")
 		}
 	}

@@ -60,9 +60,34 @@ func TestExtractArgs_Empty(t *testing.T) {
 	}
 }
 
+func TestToolLine_AffordanceSuffix(t *testing.T) {
+	tc := session.ToolCall{
+		ID: "1", Name: "Read",
+		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
+		Result: &session.ToolResult{Content: "ok", IsError: false},
+	}
+	collapsed := ToolLine(tc, 80, false)
+	if !strings.Contains(collapsed, "[+]") {
+		t.Errorf("collapsed tool should show [+]: %q", collapsed)
+	}
+	expanded := ToolLine(tc, 80, true)
+	if !strings.Contains(expanded, "[-]") {
+		t.Errorf("expanded tool should show [-]: %q", expanded)
+	}
+}
+
+func TestToolLine_PendingNoAffordance(t *testing.T) {
+	// In-flight tools (no result) should show no [+]/[-] affordance.
+	tc := session.ToolCall{ID: "1", Name: "Read", Input: json.RawMessage(`{"file_path":"foo.go"}`)}
+	line := ToolLine(tc, 80, false)
+	if strings.Contains(line, "[+]") || strings.Contains(line, "[-]") {
+		t.Errorf("in-flight tool should not show affordance: %q", line)
+	}
+}
+
 func TestToolLine_Pending(t *testing.T) {
 	tc := session.ToolCall{ID: "1", Name: "Read", Input: json.RawMessage(`{"file_path":"foo.go"}`)}
-	line := ToolLine(tc, 80)
+	line := ToolLine(tc, 80, false)
 	if !strings.Contains(line, "Read") {
 		t.Error("missing tool name")
 	}
@@ -77,7 +102,7 @@ func TestToolLine_Success(t *testing.T) {
 		Input:  json.RawMessage(`{"file_path":"foo.go"}`),
 		Result: &session.ToolResult{Content: "ok", IsError: false},
 	}
-	line := ToolLine(tc, 80)
+	line := ToolLine(tc, 80, false)
 	if !strings.Contains(line, "Read") {
 		t.Error("missing tool name")
 	}
@@ -89,7 +114,7 @@ func TestToolLine_Error(t *testing.T) {
 		Input:  json.RawMessage(`{"command":"bad cmd"}`),
 		Result: &session.ToolResult{Content: "error", IsError: true},
 	}
-	line := ToolLine(tc, 80)
+	line := ToolLine(tc, 80, false)
 	if !strings.Contains(line, "Bash") {
 		t.Error("missing tool name")
 	}

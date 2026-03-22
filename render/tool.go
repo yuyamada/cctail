@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/reflow/wrap"
 	"github.com/yuyamada/cctail/session"
 )
 
@@ -17,6 +18,18 @@ var (
 	styleToolName      = lipgloss.NewStyle().Bold(true)
 	styleDim           = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 )
+
+// expandAffordance returns a dim "[+]" or "[-]" suffix, or "" when there is no
+// content to expand (e.g. an in-flight tool with no result yet).
+func expandAffordance(expanded bool, hasContent bool) string {
+	if !hasContent {
+		return ""
+	}
+	if expanded {
+		return styleDim.Render(" [-]")
+	}
+	return styleDim.Render(" [+]")
+}
 
 // extractArgs extracts a human-readable argument representation from the JSON input.
 func extractArgs(input json.RawMessage) string {
@@ -83,27 +96,43 @@ func extractArgs(input json.RawMessage) string {
 }
 
 // ToolLine renders a single collapsed (or in-flight) tool call line.
-func ToolLine(tc session.ToolCall, width int) string {
-	// width is reserved for future line-wrapping; unused now
+// expanded controls the [+]/[-] affordance suffix.
+// Long lines are pre-wrapped with a 2-space hanging indent.
+func ToolLine(tc session.ToolCall, width int, expanded bool) string {
 	var bullet string
-	if tc.Result == nil {
+	switch {
+	case tc.Result == nil:
 		bullet = styleBulletPending.Render("⏺")
-	} else if tc.Result.IsError {
+	case tc.Result.IsError:
 		bullet = styleBulletErr.Render("⏺")
-	} else {
+	default:
 		bullet = styleBulletOk.Render("⏺")
 	}
 
 	args := extractArgs(tc.Input)
 	name := styleToolName.Render(tc.Name)
 	argsStr := "(" + args + ")"
-	return bullet + " " + name + argsStr
+	line := bullet + " " + name + argsStr + expandAffordance(expanded, tc.Result != nil)
+
+	if width <= 2 {
+		return line
+	}
+	// Wrap at width; add 2-space hanging indent (visual width of "⏺ " = 2).
+	wrapped := wrap.String(line, width)
+	parts := strings.Split(wrapped, "\n")
+	if len(parts) <= 1 {
+		return line
+	}
+	for i := 1; i < len(parts); i++ {
+		parts[i] = "  " + parts[i]
+	}
+	return strings.Join(parts, "\n")
 }
 
-// ToolExpanded renders the tool call header plus │-prefixed output lines.
+// ToolExpanded renders the tool call header plus ⎿-prefixed output lines.
+// Long output lines are pre-wrapped with a hanging indent.
 func ToolExpanded(tc session.ToolCall, width int) string {
-	// width passed to ToolLine for future use
-	header := ToolLine(tc, width)
+	header := ToolLine(tc, width, true)
 	if tc.Result == nil {
 		return header
 	}
@@ -113,9 +142,19 @@ func ToolExpanded(tc session.ToolCall, width int) string {
 	for i, line := range strings.Split(content, "\n") {
 		sb.WriteString("\n")
 		if i == 0 {
-			sb.WriteString("  " + styleDim.Render("⎿") + "  " + line)
+			// "  ⎿  " = 7 visual chars; wrap content at width-7, indent continuation by 7
+			pieces := wrapPieces(line, width-7)
+			sb.WriteString("  " + styleDim.Render("⎿") + "  " + pieces[0])
+			for _, p := range pieces[1:] {
+				sb.WriteString("\n       " + p)
+			}
 		} else {
-			sb.WriteString("     " + line)
+			// "     " = 5 visual chars; wrap content at width-5, indent continuation by 5
+			pieces := wrapPieces(line, width-5)
+			sb.WriteString("     " + pieces[0])
+			for _, p := range pieces[1:] {
+				sb.WriteString("\n     " + p)
+			}
 		}
 	}
 	return sb.String()

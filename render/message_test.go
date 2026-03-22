@@ -284,7 +284,7 @@ func TestRenderMarkdown_PlainText(t *testing.T) {
 
 func TestSkillLine_ContainsBulletAndName(t *testing.T) {
 	sk := session.SkillBlock{ID: "skill-0", Name: "superpowers:brainstorming", Content: "Base directory for this skill: /path"}
-	out := render.SkillLine(sk)
+	out := render.SkillLine(sk, false)
 	if !strings.Contains(out, "⏺") {
 		t.Errorf("SkillLine should contain ⏺: %q", out)
 	}
@@ -300,7 +300,7 @@ func TestSkillLine_ContainsBulletAndName(t *testing.T) {
 
 func TestSkillExpanded_ContainsHeaderAndContent(t *testing.T) {
 	sk := session.SkillBlock{ID: "skill-0", Name: "test:skill", Content: "Base directory for this skill: /path\nline2\nline3"}
-	out := render.SkillExpanded(sk)
+	out := render.SkillExpanded(sk, 80)
 	if !strings.Contains(out, "⏺") {
 		t.Errorf("SkillExpanded should contain ⏺: %q", out)
 	}
@@ -314,7 +314,7 @@ func TestSkillExpanded_ContainsHeaderAndContent(t *testing.T) {
 
 func TestSkillExpanded_TrimsTrailingNewlines(t *testing.T) {
 	sk := session.SkillBlock{ID: "skill-0", Name: "test:skill", Content: "content\n\n"}
-	out := render.SkillExpanded(sk)
+	out := render.SkillExpanded(sk, 80)
 	if strings.HasSuffix(out, "\n\n") {
 		t.Errorf("SkillExpanded should trim trailing newlines: %q", out)
 	}
