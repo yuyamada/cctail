@@ -249,6 +249,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
 				}
 				m.refreshViewport()
+			} else {
+				// Already at last line — enable follow mode.
+				m.followMode = true
+				m.viewport.GotoBottom()
 			}
 			return m, nil
 		case msg.String() == "k" || msg.Type == tea.KeyUp:
@@ -348,11 +352,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.refreshViewport()
 			return m, nil
-		case msg.String() == "f":
-			m.followMode = !m.followMode
-			if m.followMode {
-				m.viewport.GotoBottom()
-			}
 		case msg.String() == "s":
 			m.switchSession = true
 			return m, tea.Quit
@@ -361,8 +360,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	prevOffset := m.viewport.YOffset
 	var cmd tea.Cmd
 	m.viewport, cmd = m.viewport.Update(msg)
+	// Auto follow: enable when viewport reaches bottom, disable on upward scroll.
+	if m.viewport.AtBottom() {
+		m.followMode = true
+	} else if m.viewport.YOffset < prevOffset {
+		m.followMode = false
+	}
 	return m, cmd
 }
 

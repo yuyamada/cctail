@@ -12,7 +12,6 @@ type KeyMap struct {
 	FocusPrev   key.Binding
 	Expand      key.Binding
 	CollapseAll key.Binding
-	Follow      key.Binding
 	Session     key.Binding
 	Quit        key.Binding
 	SearchNext  key.Binding // n — documentation only; dispatched via msg.String()
@@ -30,7 +29,6 @@ func DefaultKeyMap() KeyMap {
 		FocusPrev:   key.NewBinding(key.WithKeys("K")),
 		Expand:      key.NewBinding(key.WithKeys("o")),
 		CollapseAll: key.NewBinding(key.WithKeys("C")),
-		Follow:      key.NewBinding(key.WithKeys("f")),
 		Session:     key.NewBinding(key.WithKeys("s")),
 		Quit:        key.NewBinding(key.WithKeys("q", "ctrl+c")),
 		SearchNext:  key.NewBinding(key.WithKeys("n")),
