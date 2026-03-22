@@ -160,7 +160,7 @@ func ToolCollapsedPreview(tc session.ToolCall, width int, rootDir string) string
 		}
 	}
 
-	content := strings.TrimRight(tc.Result.Content, "\n")
+	content := ExpandTabs(strings.TrimRight(tc.Result.Content, "\n"))
 	if content == "" {
 		return header + "\n  " + styleDim.Render("⎿") + "  " + styleDim.Render("No output")
 	}
@@ -250,9 +250,9 @@ func parseWriteContent(input json.RawMessage) (string, bool) {
 	return s, true
 }
 
-// expandTabs replaces tab characters with spaces aligned to 4-column tab stops.
+// ExpandTabs replaces tab characters with spaces aligned to 4-column tab stops.
 // Each line's column count resets at '\n'.
-func expandTabs(s string) string {
+func ExpandTabs(s string) string {
 	if !strings.ContainsRune(s, '\t') {
 		return s
 	}
@@ -286,7 +286,7 @@ func buildEditDiff(tc session.ToolCall) (lines []diffLine, filePath, oldText, ne
 			return nil, "", "", ""
 		}
 		fp := extractFilePath(tc.Input)
-		old, nw = expandTabs(old), expandTabs(nw)
+		old, nw = ExpandTabs(old), ExpandTabs(nw)
 		return computeLineDiff(old, nw), fp, old, nw
 	}
 	if tc.Name == "Write" {
@@ -295,7 +295,7 @@ func buildEditDiff(tc session.ToolCall) (lines []diffLine, filePath, oldText, ne
 			return nil, "", "", ""
 		}
 		fp := extractFilePath(tc.Input)
-		content = expandTabs(content)
+		content = ExpandTabs(content)
 		ls := splitLines(content)
 		result := make([]diffLine, len(ls))
 		for i, line := range ls {
@@ -558,7 +558,7 @@ func ToolExpanded(tc session.ToolCall, width int, rootDir string) string {
 			return sb.String()
 		}
 	}
-	content := strings.TrimRight(tc.Result.Content, "\n")
+	content := ExpandTabs(strings.TrimRight(tc.Result.Content, "\n"))
 	if content == "" {
 		return header + "\n  " + styleDim.Render("⎿") + "  " + styleDim.Render("No output")
 	}

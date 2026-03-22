@@ -343,7 +343,7 @@ const userPromptMarker = "\x1b[38;5;239m❯\x1b[39m"
 // Long original lines are pre-wrapped with a 2-space hanging indent so that
 // continuation lines align under the text (not the ❯ marker).
 func UserText(text string, width int) string {
-	origLines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	origLines := strings.Split(strings.TrimRight(ExpandTabs(text), "\n"), "\n")
 	bgStyle := lipgloss.NewStyle().Background(lipgloss.Color("237"))
 	bgWidth := width - 1
 	if bgWidth > 0 {
@@ -391,7 +391,7 @@ func AssistantText(text string, width int) string {
 	if width > 2 {
 		innerWidth = width - 2
 	}
-	rendered := RenderMarkdown(text, innerWidth)
+	rendered := RenderMarkdown(ExpandTabs(text), innerWidth)
 	// Wrap line-by-line, skipping table rows (box-drawing chars) to avoid breaking them.
 	if innerWidth > 0 {
 		var wrappedLines []string
