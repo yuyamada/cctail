@@ -253,3 +253,29 @@ func TestPrevMatchDecrements(t *testing.T) {
 		t.Errorf("prevMatch should decrement to 1, got %d", m.searchIdx)
 	}
 }
+
+func TestParseSearchPrefix(t *testing.T) {
+	tests := []struct {
+		query     string
+		prefix    string
+		remainder string
+	}{
+		{"hello", "", "hello"},
+		{"tool:Bash", "tool:", "Bash"},
+		{"tool:", "tool:", ""},
+		{"Tool:Read", "tool:", "Read"},
+		{"error:", "error:", ""},
+		{"error:permission", "error:", "permission"},
+		{"ERROR:denied", "error:", "denied"},
+		{"toolbox", "", "toolbox"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.query, func(t *testing.T) {
+			p, r := parseSearchPrefix(tt.query)
+			if p != tt.prefix || r != tt.remainder {
+				t.Errorf("parseSearchPrefix(%q) = (%q, %q), want (%q, %q)",
+					tt.query, p, r, tt.prefix, tt.remainder)
+			}
+		})
+	}
+}
