@@ -49,6 +49,7 @@ type Model struct {
 	content       string // cached rendered viewport content (no cursor markup)
 	lineMap       []string
 	expandedTools   map[string]bool
+	fullExpandTools map[string]bool   // tools showing all output (no line limit)
 	toolRenderCache map[string]string // key: toolID+":"+expanded+":"+resultStatus+":"+width
 	focusedID     string // block ID of keyboard-focused block; "" = no focus
 	followMode    bool
@@ -70,7 +71,9 @@ type Model struct {
 
 // toolCacheKey returns a cache key for a tool call render, encoding all inputs
 // that affect the rendered output.
-func toolCacheKey(tc session.ToolCall, expanded bool, width int) string {
+const expandedMaxLines = 100
+
+func toolCacheKey(tc session.ToolCall, expanded bool, fullExpand bool, width int) string {
 	rs := "nil"
 	if tc.Result != nil {
 		if tc.Result.IsError {
@@ -79,7 +82,7 @@ func toolCacheKey(tc session.ToolCall, expanded bool, width int) string {
 			rs = "ok"
 		}
 	}
-	return fmt.Sprintf("%s:%v:%s:%d", tc.ID, expanded, rs, width)
+	return fmt.Sprintf("%s:%v:%v:%s:%d", tc.ID, expanded, fullExpand, rs, width)
 }
 
 // NewModel creates a Model with follow mode on and no messages.
@@ -92,6 +95,7 @@ func NewModel(cfg Config) Model {
 		// The map is intentionally shared across Model value copies (Bubble Tea's
 		// single-threaded event loop ensures this is safe).
 		expandedTools:   make(map[string]bool),
+		fullExpandTools: make(map[string]bool),
 		toolRenderCache: make(map[string]string),
 		viewport:      vp,
 		keys:          DefaultKeyMap(),
@@ -322,8 +326,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keys.Expand):
 			m.toggleExpand(m.focusedID)
 			return m, nil
+		case key.Matches(msg, m.keys.ExpandFull):
+			if m.focusedID != "" && m.expandedTools[m.focusedID] {
+				m.fullExpandTools[m.focusedID] = !m.fullExpandTools[m.focusedID]
+				m.toolRenderCache = make(map[string]string)
+				m.refreshViewport()
+				if m.searchQuery != "" {
+					m.computeSearchMatches()
+					m.setViewportContent()
+				}
+			}
+			return m, nil
 		case key.Matches(msg, m.keys.CollapseAll):
 			m.expandedTools = make(map[string]bool)
+			m.fullExpandTools = make(map[string]bool)
 			m.focusedID = ""
 			m.refreshViewport()
 			return m, nil
@@ -436,13 +452,18 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			}
 			var rendered string
 			expanded := m.expandedTools[b.ID]
-			cacheKey := toolCacheKey(b, expanded, m.width)
+			fullExpand := m.fullExpandTools[b.ID]
+			cacheKey := toolCacheKey(b, expanded, fullExpand, m.width)
 			if cached, ok := m.toolRenderCache[cacheKey]; ok {
 				rendered = cached
 			} else {
 				rootDir := m.cfg.SessionInfo.RootDir()
 				if expanded {
-					rendered = render.ToolExpanded(b, m.width-1, rootDir) + "\n"
+					maxLines := expandedMaxLines
+					if fullExpand {
+						maxLines = 0
+					}
+					rendered = render.ToolExpanded(b, m.width-1, rootDir, maxLines) + "\n"
 				} else {
 					rendered = render.ToolCollapsedPreview(b, m.width-1, rootDir) + "\n"
 				}

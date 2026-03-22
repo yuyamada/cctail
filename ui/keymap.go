@@ -11,6 +11,7 @@ type KeyMap struct {
 	FocusNext   key.Binding
 	FocusPrev   key.Binding
 	Expand      key.Binding
+	ExpandFull  key.Binding
 	CollapseAll key.Binding
 	Session     key.Binding
 	Quit        key.Binding
@@ -28,6 +29,7 @@ func DefaultKeyMap() KeyMap {
 		FocusNext:   key.NewBinding(key.WithKeys("J")),
 		FocusPrev:   key.NewBinding(key.WithKeys("K")),
 		Expand:      key.NewBinding(key.WithKeys("o")),
+		ExpandFull:  key.NewBinding(key.WithKeys("O")),
 		CollapseAll: key.NewBinding(key.WithKeys("C")),
 		Session:     key.NewBinding(key.WithKeys("s")),
 		Quit:        key.NewBinding(key.WithKeys("q", "ctrl+c")),

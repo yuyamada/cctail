@@ -497,7 +497,7 @@ func Message(msg session.Message, opts Options) string {
 				break // SkillBlock in the user message already represents this
 			}
 			if opts.ExpandedTools[b.ID] {
-				sb.WriteString(ToolExpanded(b, opts.Width, opts.RootDir))
+				sb.WriteString(ToolExpanded(b, opts.Width, opts.RootDir, 0))
 			} else {
 				sb.WriteString(ToolCollapsedPreview(b, opts.Width, opts.RootDir))
 			}

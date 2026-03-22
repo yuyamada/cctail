@@ -562,7 +562,9 @@ func renderDiffLines(lines []diffLine, maxLines, width int, oldTokens, newTokens
 
 // ToolExpanded renders the tool call header plus ⎿-prefixed output lines.
 // Long output lines are pre-wrapped with a hanging indent.
-func ToolExpanded(tc session.ToolCall, width int, rootDir string) string {
+// If maxLines > 0, output is truncated after that many lines with a hint.
+// Pass 0 for no limit.
+func ToolExpanded(tc session.ToolCall, width int, rootDir string, maxLines int) string {
 	header := ToolLine(tc, width, rootDir)
 	if tc.Result == nil {
 		return header
@@ -584,9 +586,15 @@ func ToolExpanded(tc session.ToolCall, width int, rootDir string) string {
 	if content == "" {
 		return header + "\n  " + styleDim.Render("⎿") + "  " + styleDim.Render("No output")
 	}
+	lines := strings.Split(content, "\n")
+	truncated := 0
+	if maxLines > 0 && len(lines) > maxLines {
+		truncated = len(lines) - maxLines
+		lines = lines[:maxLines]
+	}
 	var sb strings.Builder
 	sb.WriteString(header)
-	for i, line := range strings.Split(content, "\n") {
+	for i, line := range lines {
 		sb.WriteString("\n")
 		if i == 0 {
 			// "  ⎿  " = 7 visual chars; wrap content at width-7, indent continuation by 7
@@ -603,6 +611,10 @@ func ToolExpanded(tc session.ToolCall, width int, rootDir string) string {
 				sb.WriteString("\n     " + p)
 			}
 		}
+	}
+	if truncated > 0 {
+		sb.WriteString("\n")
+		sb.WriteString(styleDim.Render(fmt.Sprintf("   … +%d lines (press O to show all)", truncated)))
 	}
 	return sb.String()
 }
