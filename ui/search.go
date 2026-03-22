@@ -3,6 +3,8 @@ package ui
 import (
 	"strings"
 	"unicode"
+
+	"github.com/yuyamada/cctail/session"
 )
 
 // ansiStrip removes all CSI escape sequences from s, returning only visible text.
@@ -107,24 +109,88 @@ func highlightSearchInLine(line, query string, isCurrent bool) string {
 	return out.String()
 }
 
+// parseSearchPrefix splits a search query into an optional prefix filter and
+// the remaining query text. Supported prefixes: "tool:", "error:".
+func parseSearchPrefix(query string) (prefix, remainder string) {
+	for _, p := range []string{"tool:", "error:"} {
+		if strings.HasPrefix(strings.ToLower(query), p) {
+			return p, query[len(p):]
+		}
+	}
+	return "", query
+}
+
 // computeSearchMatches rebuilds searchMatches from m.content using m.searchQuery
 // (case-insensitive, one entry per matching line). Sets searchIdx to 0 if matches
 // exist, -1 otherwise.
+//
+// Prefix filters narrow matches by block type:
+//   - "tool:<name>" — only tool call blocks whose name contains <name>
+//   - "error:<text>" — only tool call blocks with error results containing <text>
+//   - no prefix — search all visible text (original behavior)
 func (m *Model) computeSearchMatches() {
 	m.searchMatches = nil
 	m.searchIdx = -1
 	if m.searchQuery == "" {
 		return
 	}
-	q := strings.ToLower(m.searchQuery)
-	for i, line := range strings.Split(m.content, "\n") {
-		if strings.Contains(strings.ToLower(ansiStrip(line)), q) {
-			m.searchMatches = append(m.searchMatches, i)
+
+	prefix, remainder := parseSearchPrefix(m.searchQuery)
+
+	if prefix == "" {
+		// Default: search all visible text.
+		q := strings.ToLower(m.searchQuery)
+		for i, line := range strings.Split(m.content, "\n") {
+			if strings.Contains(strings.ToLower(ansiStrip(line)), q) {
+				m.searchMatches = append(m.searchMatches, i)
+			}
+		}
+	} else {
+		// Build block ID → ToolCall index for prefix-filtered search.
+		toolByID := m.buildToolIndex()
+		matchingIDs := make(map[string]bool)
+		q := strings.ToLower(remainder)
+
+		for id, tc := range toolByID {
+			switch prefix {
+			case "tool:":
+				if q == "" || strings.Contains(strings.ToLower(tc.Name), q) {
+					matchingIDs[id] = true
+				}
+			case "error:":
+				if tc.Result != nil && tc.Result.IsError {
+					if q == "" || strings.Contains(strings.ToLower(tc.Result.Content), q) {
+						matchingIDs[id] = true
+					}
+				}
+			}
+		}
+
+		// Map matching block IDs to content line indices via lineMap.
+		for i, id := range m.lineMap {
+			if matchingIDs[id] {
+				m.searchMatches = append(m.searchMatches, i)
+			}
 		}
 	}
+
 	if len(m.searchMatches) > 0 {
 		m.searchIdx = 0
 	}
+}
+
+// buildToolIndex builds a map from tool call block ID to ToolCall for
+// prefix-filtered search.
+func (m *Model) buildToolIndex() map[string]session.ToolCall {
+	idx := make(map[string]session.ToolCall)
+	for _, msg := range m.messages {
+		for _, b := range msg.Blocks {
+			if tc, ok := b.(session.ToolCall); ok {
+				idx[tc.ID] = tc
+			}
+		}
+	}
+	return idx
 }
 
 // scrollToCurrentMatch scrolls the viewport to bring the current match line into
