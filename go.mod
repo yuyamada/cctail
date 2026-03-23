@@ -1,6 +1,6 @@
 module github.com/yuyamada/cctail
 
-go 1.24.2
+go 1.25.8
 
 require (
 	github.com/alecthomas/chroma/v2 v2.23.1
