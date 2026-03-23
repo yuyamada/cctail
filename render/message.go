@@ -13,8 +13,6 @@ import (
 )
 
 var (
-	styleCodeBlock   = lipgloss.NewStyle().Foreground(lipgloss.Color("153")).Background(lipgloss.Color("234")).PaddingLeft(1).PaddingRight(1)
-	styleCodeBorder  = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 	styleInlineCode  = lipgloss.NewStyle().Foreground(lipgloss.Color("153"))
 	styleHeader1     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
 	styleHeader2     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("252"))
@@ -253,11 +251,12 @@ func renderTable(lines []string, maxWidth int) string {
 			sb.WriteString(border)
 			for j := 0; j < numCols; j++ {
 				var line string
-				if lineIdx < len(cells[j]) {
+				switch {
+				case lineIdx < len(cells[j]):
 					line = cells[j][lineIdx]
-				} else if row.isHeader {
+				case row.isHeader:
 					line = styleTableHeader.Render(strings.Repeat(" ", colWidths[j]))
-				} else {
+				default:
 					line = strings.Repeat(" ", colWidths[j])
 				}
 				sb.WriteString(" " + line + " ")

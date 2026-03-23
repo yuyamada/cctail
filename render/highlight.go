@@ -178,20 +178,6 @@ func renderCharsWithBg(chars []tokenizedChar, bg lipgloss.Color) string {
 	return sb.String()
 }
 
-// renderIntraLineDel renders a deleted line using character-level diff segments
-// and per-character syntax colors. Unchanged chars use dim bg, deleted chars use
-// bright bg. fg comes from syntax highlighting.
-func renderIntraLineDel(segs []charDiffSegment, oldChars []tokenizedChar) string {
-	return renderIntraLine(segs, oldChars, bgDel, bgDelBright, charDelete)
-}
-
-// renderIntraLineIns renders an inserted line using character-level diff segments
-// and per-character syntax colors. Unchanged chars use dim bg, inserted chars use
-// bright bg. fg comes from syntax highlighting.
-func renderIntraLineIns(segs []charDiffSegment, newChars []tokenizedChar) string {
-	return renderIntraLine(segs, newChars, bgAdd, bgInsBright, charInsert)
-}
-
 // renderIntraLine is the shared implementation for intra-line diff rendering.
 // changedOp is the op that gets bgBright; the opposite op's segments are skipped.
 func renderIntraLine(segs []charDiffSegment, chars []tokenizedChar, bgDim, bgBright lipgloss.Color, changedOp charDiffOp) string {
@@ -214,7 +200,7 @@ func renderIntraLine(segs []charDiffSegment, chars []tokenizedChar, bgDim, bgBri
 		} else {
 			bg = bgDim
 		}
-		for _, r := range []rune(seg.text) {
+		for _, r := range seg.text {
 			var fg lipgloss.Color
 			bold := false
 			if pos < len(chars) {

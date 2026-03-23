@@ -132,13 +132,7 @@ func (p *Parser) parseLine(line []byte) (msg Message, isToolResult bool, err err
 	}
 
 	if entry.Type == "assistant" {
-		u := entry.Message.Usage
-		msg.Usage = Usage{
-			InputTokens:         u.InputTokens,
-			OutputTokens:        u.OutputTokens,
-			CacheCreationTokens: u.CacheCreationTokens,
-			CacheReadTokens:     u.CacheReadTokens,
-		}
+		msg.Usage = Usage(entry.Message.Usage)
 	}
 
 	blocks, allToolResults, err := p.parseContent(entry.Message.Content)

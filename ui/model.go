@@ -296,7 +296,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitForSplitLine(m.splitWatcher.Lines(), m.splitWatcher.Status(), m.splitParser)
 
 	case tea.MouseMsg:
-		if msg.Type == tea.MouseLeft {
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
 			absLine := m.viewport.YOffset + msg.Y
 			if absLine >= 0 && absLine < len(m.lineMap) {
 				m.toggleExpand(m.lineMap[absLine])
@@ -335,12 +335,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.String() == "q" || msg.Type == tea.KeyCtrlC:
 			return m, tea.Quit
 		case msg.String() == "S":
-			if m.splitPane != nil {
+			switch {
+			case m.splitPane != nil:
 				m.closeSplit()
-			} else if len(m.cfg.AllSessions) > 0 {
+			case len(m.cfg.AllSessions) > 0:
 				m.selectorMode = true
 				m.selectorIdx = 0
-			} else {
+			default:
 				m.statusLabel = "no sessions available"
 				return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg {
 					return clearCopiedMsg{label: "no sessions available"}
@@ -513,11 +514,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.followMode = false
 				idx := focusedIndex(ids, m.focusedID)
 				var next int
-				if idx == -1 {
+				switch {
+				case idx == -1:
 					next = len(ids) - 1 // no focus: go to last
-				} else if idx == 0 {
+				case idx == 0:
 					next = 0 // at first: stay
-				} else {
+				default:
 					next = idx - 1
 				}
 				m.focusedID = ids[next]
@@ -896,7 +898,7 @@ func padLines(rendered string, width int) string {
 	for i, line := range lines {
 		line = " " + line // leading space matching ▌ column
 		if w := lipgloss.Width(line); w < width {
-			line = line + strings.Repeat(" ", width-w)
+			line += strings.Repeat(" ", width-w)
 		}
 		lines[i] = line
 	}
@@ -915,7 +917,7 @@ func (m *Model) applyFocusBorder(rendered string, markerStyle lipgloss.Style) st
 	for i, line := range lines {
 		if contentWidth > 0 {
 			if w := lipgloss.Width(line); w < contentWidth {
-				line = line + strings.Repeat(" ", contentWidth-w)
+				line += strings.Repeat(" ", contentWidth-w)
 			}
 		}
 		lines[i] = marker + line

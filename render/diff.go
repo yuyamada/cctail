@@ -18,62 +18,6 @@ type charDiffSegment struct {
 	text string
 }
 
-// computeCharDiff performs an LCS-based character-level diff between two strings.
-// Consecutive same-op runes are merged into segments.
-func computeCharDiff(oldStr, newStr string) []charDiffSegment {
-	old := []rune(oldStr)
-	nw := []rune(newStr)
-	m, n := len(old), len(nw)
-
-	dp := make([][]int, m+1)
-	for i := range dp {
-		dp[i] = make([]int, n+1)
-	}
-	for i := 1; i <= m; i++ {
-		for j := 1; j <= n; j++ {
-			if old[i-1] == nw[j-1] {
-				dp[i][j] = dp[i-1][j-1] + 1
-			} else if dp[i-1][j] >= dp[i][j-1] {
-				dp[i][j] = dp[i-1][j]
-			} else {
-				dp[i][j] = dp[i][j-1]
-			}
-		}
-	}
-
-	raw := make([]charDiffSegment, 0, m+n)
-	i, j := m, n
-	for i > 0 || j > 0 {
-		switch {
-		case i > 0 && j > 0 && old[i-1] == nw[j-1]:
-			raw = append(raw, charDiffSegment{op: charEqual, text: string(old[i-1])})
-			i--
-			j--
-		case j > 0 && (i == 0 || dp[i][j-1] >= dp[i-1][j]):
-			raw = append(raw, charDiffSegment{op: charInsert, text: string(nw[j-1])})
-			j--
-		default:
-			raw = append(raw, charDiffSegment{op: charDelete, text: string(old[i-1])})
-			i--
-		}
-	}
-
-	// Reverse
-	for l, r := 0, len(raw)-1; l < r; l, r = l+1, r-1 {
-		raw[l], raw[r] = raw[r], raw[l]
-	}
-
-	// Merge consecutive same-op segments
-	merged := make([]charDiffSegment, 0, len(raw))
-	for _, seg := range raw {
-		if len(merged) > 0 && merged[len(merged)-1].op == seg.op {
-			merged[len(merged)-1].text += seg.text
-		} else {
-			merged = append(merged, seg)
-		}
-	}
-	return merged
-}
 
 type diffOp int
 
@@ -103,11 +47,12 @@ func computeLineDiff(oldText, newText string) []diffLine {
 	}
 	for i := 1; i <= m; i++ {
 		for j := 1; j <= n; j++ {
-			if oldLines[i-1] == newLines[j-1] {
+			switch {
+			case oldLines[i-1] == newLines[j-1]:
 				dp[i][j] = dp[i-1][j-1] + 1
-			} else if dp[i-1][j] >= dp[i][j-1] {
+			case dp[i-1][j] >= dp[i][j-1]:
 				dp[i][j] = dp[i-1][j]
-			} else {
+			default:
 				dp[i][j] = dp[i][j-1]
 			}
 		}
@@ -253,11 +198,12 @@ func computeWordDiff(oldStr, newStr string) []charDiffSegment {
 	}
 	for i := 1; i <= m; i++ {
 		for j := 1; j <= n; j++ {
-			if oldToks[i-1] == newToks[j-1] {
+			switch {
+			case oldToks[i-1] == newToks[j-1]:
 				dp[i][j] = dp[i-1][j-1] + 1
-			} else if dp[i-1][j] >= dp[i][j-1] {
+			case dp[i-1][j] >= dp[i][j-1]:
 				dp[i][j] = dp[i-1][j]
-			} else {
+			default:
 				dp[i][j] = dp[i][j-1]
 			}
 		}

@@ -132,7 +132,8 @@ func TestWatcherAfterParseAll(t *testing.T) {
 
 	// Step 3: Append a new line — this is the "Claude Code wrote a new message" event.
 	newLine := bytes.TrimRight(existing, "\n")
-	newLine = append(bytes.SplitN(newLine, []byte("\n"), 2)[0], '\n') // use first line only
+	newLine = bytes.SplitN(newLine, []byte("\n"), 2)[0]
+	newLine = append(newLine, '\n') // use first line only
 	appendToFile(t, f.Name(), string(newLine))
 
 	select {
