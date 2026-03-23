@@ -265,7 +265,7 @@ func renderTable(lines []string, maxWidth int) string {
 		}
 
 		// Emit a row separator after every row except the last.
-		if rowIdx < len(rows)-1 && !(row.isHeader && rows[rowIdx+1].isHeader) {
+		if rowIdx < len(rows)-1 && (!row.isHeader || !rows[rowIdx+1].isHeader) {
 			sb.WriteByte('\n')
 			sb.WriteString(hRule("├", "┼", "┤"))
 		}
