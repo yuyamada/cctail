@@ -388,18 +388,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Search mode intercepts remaining keys for the left (active) pane.
 		if m.searchMode {
-			switch {
-			case msg.Type == tea.KeyEscape:
+			switch msg.Type {
+			case tea.KeyEscape:
 				m.searchMode = false
 				m.searchQuery = ""
 				m.searchMatches = nil
 				m.searchIdx = -1
 				m.setViewportContent()
-			case msg.Type == tea.KeyEnter:
+			case tea.KeyEnter:
 				m.searchMode = false
 				m.scrollToCurrentMatch()
 				m.setViewportContent()
-			case msg.Type == tea.KeyBackspace:
+			case tea.KeyBackspace:
 				if len(m.searchQuery) > 0 {
 					runes := []rune(m.searchQuery)
 					m.searchQuery = string(runes[:len(runes)-1])
@@ -514,10 +514,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.followMode = false
 				idx := focusedIndex(ids, m.focusedID)
 				var next int
-				switch {
-				case idx == -1:
+				switch idx {
+				case -1:
 					next = len(ids) - 1 // no focus: go to last
-				case idx == 0:
+				case 0:
 					next = 0 // at first: stay
 				default:
 					next = idx - 1
@@ -1247,10 +1247,10 @@ func (m *Model) renderStats() string {
 
 	var sb strings.Builder
 	sb.WriteString(header.Render("  Token Usage") + "\n")
-	sb.WriteString(fmt.Sprintf("  Input:          %s\n", bold.Render(fmtK(totalIn))))
-	sb.WriteString(fmt.Sprintf("  Output:         %s\n", bold.Render(fmtK(totalOut))))
+	fmt.Fprintf(&sb, "  Input:          %s\n", bold.Render(fmtK(totalIn)))
+	fmt.Fprintf(&sb, "  Output:         %s\n", bold.Render(fmtK(totalOut)))
 	if totalCacheCreate > 0 {
-		sb.WriteString(fmt.Sprintf("  Cache written:  %s\n", dim.Render(fmtK(totalCacheCreate))))
+		fmt.Fprintf(&sb, "  Cache written:  %s\n", dim.Render(fmtK(totalCacheCreate)))
 	}
 	if totalCacheRead > 0 {
 		sb.WriteString(fmt.Sprintf("  Cache read:     %s\n", dim.Render(fmtK(totalCacheRead))))
