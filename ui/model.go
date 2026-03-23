@@ -387,6 +387,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.filterMode = FilterTools
 			m.refreshViewport()
 			return m, nil
+		case msg.String() == "5":
+			m.filterMode = FilterErrors
+			m.refreshViewport()
+			return m, nil
 		case msg.String() == "s":
 			m.switchSession = true
 			return m, tea.Quit

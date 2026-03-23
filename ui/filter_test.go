@@ -58,3 +58,30 @@ func TestShouldRenderBlock_FilterTools(t *testing.T) {
 		t.Error("FilterTools should skip TextBlock")
 	}
 }
+
+func TestShouldRenderBlock_FilterErrors(t *testing.T) {
+	msg := session.Message{Role: session.RoleAssistant}
+
+	errorCall := session.ToolCall{ID: "1", Name: "Bash", Result: &session.ToolResult{Content: "not found", IsError: true}}
+	okCall := session.ToolCall{ID: "2", Name: "Read", Result: &session.ToolResult{Content: "ok", IsError: false}}
+	inflightCall := session.ToolCall{ID: "3", Name: "Edit", Result: nil}
+
+	if !shouldRenderBlock(FilterErrors, msg, errorCall) {
+		t.Error("FilterErrors should pass error ToolCall")
+	}
+	if shouldRenderBlock(FilterErrors, msg, okCall) {
+		t.Error("FilterErrors should skip non-error ToolCall")
+	}
+	if shouldRenderBlock(FilterErrors, msg, inflightCall) {
+		t.Error("FilterErrors should skip in-flight ToolCall")
+	}
+	if shouldRenderBlock(FilterErrors, msg, session.TextBlock{Text: "hi"}) {
+		t.Error("FilterErrors should skip TextBlock")
+	}
+}
+
+func TestFilterLabel_Errors(t *testing.T) {
+	if got := FilterErrors.FilterLabel(); got != "errors" {
+		t.Errorf("FilterErrors.FilterLabel() = %q, want %q", got, "errors")
+	}
+}
