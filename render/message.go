@@ -514,6 +514,33 @@ func Message(msg session.Message, opts Options) string {
 		case session.CommandBlock:
 			sb.WriteString(CommandLine(b, opts.Width))
 			sb.WriteString("\n")
+		default:
+			// Unknown block type: show a 3-line collapsed preview so future
+			// API additions are visible rather than silently dropped.
+			typeName := fmt.Sprintf("%T", b)
+			content := fmt.Sprintf("%v", b)
+			lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
+			header := styleBulletPending.Render("⏺") + " " + styleToolName.Render("Unknown") + "(" + typeName + ")"
+			var ubSB strings.Builder
+			ubSB.WriteString(header)
+			shown := previewLineCount
+			if shown > len(lines) {
+				shown = len(lines)
+			}
+			for i := 0; i < shown; i++ {
+				ubSB.WriteString("\n")
+				if i == 0 {
+					ubSB.WriteString("  " + styleDim.Render("⎿") + "  " + lines[i])
+				} else {
+					ubSB.WriteString("     " + lines[i])
+				}
+			}
+			if len(lines) > previewLineCount {
+				remaining := len(lines) - previewLineCount
+				ubSB.WriteString("\n" + styleDim.Render(fmt.Sprintf("   … +%d lines", remaining)))
+			}
+			sb.WriteString(ubSB.String())
+			sb.WriteString("\n")
 		}
 	}
 
