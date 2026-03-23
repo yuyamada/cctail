@@ -9,6 +9,9 @@ Claude Code session logs. Review the PR diff against these criteria.
 - **Security vulnerabilities** — injection, hardcoded secrets, unsafe input handling
 - **Concurrency issues** — data races, missing synchronization
 - **Resource leaks** — unclosed files, goroutines that never exit
+- **Render correctness** — changes to `render/` should be checked for correct width
+  calculation, ANSI code handling, and line wrapping behavior; incorrect width
+  arithmetic causes truncated or overflowed output in the TUI viewport
 
 ## Should Check
 
@@ -16,6 +19,12 @@ Claude Code session logs. Review the PR diff against these criteria.
 - **Error handling** — errors should not be silently swallowed
 - **Test coverage** — new logic should have corresponding tests
 - **Performance** — unnecessary allocations, O(n²) where O(n) is possible
+- **Block type completeness** — if a new block type is added to `session/`, verify that
+  the `switch b := block.(type)` in `render/message.go` `Message()` has a matching
+  `case`; unhandled types are silently dropped (a `default` fallback exists, but
+  explicit cases with proper rendering are strongly preferred)
+- **Golden file tests** — new or modified render functions should have corresponding
+  golden file tests once that infrastructure is in place
 
 ## Do Not Flag
 
