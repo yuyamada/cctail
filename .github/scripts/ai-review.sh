@@ -10,8 +10,8 @@
 #
 set -euo pipefail
 
-GEMINI_MODEL="${GEMINI_MODEL:-gemini-2.5-flash}"
-GEMINI_URL="https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}"
+# Model preference order: first available wins on quota.
+GEMINI_MODELS="${GEMINI_MODEL:-gemini-2.5-flash gemini-2.0-flash gemini-1.5-flash}"
 MAX_DIFF_LINES=3000
 
 REPO="${GITHUB_REPOSITORY}"
@@ -61,17 +61,27 @@ jq -n \
     generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
   }' > "$request_file"
 
-# --- Call Gemini API ---
-echo "Calling Gemini API (model: ${GEMINI_MODEL})..."
-response=$(curl -s -w "\n%{http_code}" -X POST "$GEMINI_URL" \
-  -H "Content-Type: application/json" \
-  -d @"$request_file")
-
-http_code=$(echo "$response" | tail -1)
-response_body=$(echo "$response" | sed '$d')
+# --- Call Gemini API (with model fallback on quota errors) ---
+http_code=""
+response_body=""
+GEMINI_MODEL=""
+for model in $GEMINI_MODELS; do
+  GEMINI_URL="https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}"
+  echo "Calling Gemini API (model: ${model})..."
+  response=$(curl -s -w "\n%{http_code}" -X POST "$GEMINI_URL" \
+    -H "Content-Type: application/json" \
+    -d @"$request_file")
+  http_code=$(echo "$response" | tail -1)
+  response_body=$(echo "$response" | sed '$d')
+  if [ "$http_code" = "200" ]; then
+    GEMINI_MODEL="$model"
+    break
+  fi
+  echo "::warning::Model ${model} returned HTTP ${http_code}, trying next model..."
+done
 
 if [ "$http_code" != "200" ]; then
-  echo "::error::Gemini API returned HTTP ${http_code}"
+  echo "::error::All Gemini models exhausted. Last HTTP status: ${http_code}"
   echo "$response_body" | jq . 2>/dev/null || echo "$response_body"
   exit 1
 fi
