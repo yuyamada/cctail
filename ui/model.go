@@ -2,7 +2,9 @@ package ui
 
 import (
 	"fmt"
+	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/viewport"
@@ -11,6 +13,9 @@ import (
 	"github.com/yuyamada/cctail/render"
 	"github.com/yuyamada/cctail/session"
 )
+
+// clearCopiedMsg is sent after a delay to reset the "copied!" status label.
+type clearCopiedMsg struct{}
 
 
 // NewLineMsg carries a newly parsed message from the watcher.
@@ -180,6 +185,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case StatusMsg:
 		m.statusLabel = msg.Label
+
+	case clearCopiedMsg:
+		if m.statusLabel == "copied!" {
+			m.statusLabel = ""
+		}
 
 	case tea.MouseMsg:
 		if msg.Type == tea.MouseLeft {
@@ -390,6 +400,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.String() == "5":
 			m.filterMode = FilterErrors
 			m.refreshViewport()
+			return m, nil
+		case msg.String() == "y":
+			if text := m.focusedBlockText(); text != "" {
+				if err := copyToClipboard(text); err == nil {
+					m.statusLabel = "copied!"
+					return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg {
+						return clearCopiedMsg{}
+					})
+				}
+			}
 			return m, nil
 		case msg.String() == "s":
 			m.switchSession = true
@@ -851,4 +871,68 @@ func (m *Model) toggleExpand(id string) {
 		}
 		m.viewport.SetYOffset(restoreOffset)
 	}
+}
+
+// focusedBlockText returns the raw (ANSI-stripped) text content of the focused block,
+// or "" if nothing is focused. For ToolCalls it returns the result content when
+// available, falling back to the raw JSON input.
+func (m *Model) focusedBlockText() string {
+	if m.focusedID == "" {
+		return ""
+	}
+	for _, msg := range m.messages {
+		for blockIdx, block := range msg.Blocks {
+			switch b := block.(type) {
+			case session.TextBlock:
+				// TextBlock IDs are synthesised as "<uuid>-<blockIdx>" (see renderMessageBlocks).
+				if fmt.Sprintf("%s-%d", msg.UUID, blockIdx) == m.focusedID {
+					return ansiStrip(b.Text)
+				}
+			case session.ToolCall:
+				if b.ID == m.focusedID {
+					if b.Result != nil {
+						return ansiStrip(b.Result.Content)
+					}
+					return string(b.Input)
+				}
+			case session.CommandBlock:
+				if b.ID == m.focusedID {
+					return b.Name
+				}
+			case session.InterruptBlock:
+				if b.ID == m.focusedID {
+					return b.Text
+				}
+			case session.SkillBlock:
+				if b.ID == m.focusedID {
+					return ansiStrip(b.Content)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// copyToClipboard writes text to the system clipboard.
+// On macOS it uses pbcopy; on Linux it falls back to xclip or xsel.
+func copyToClipboard(text string) error {
+	var cmd *exec.Cmd
+	for _, name := range []string{"pbcopy", "xclip", "xsel"} {
+		if _, err := exec.LookPath(name); err == nil {
+			switch name {
+			case "xclip":
+				cmd = exec.Command("xclip", "-selection", "clipboard")
+			case "xsel":
+				cmd = exec.Command("xsel", "--clipboard", "--input")
+			default:
+				cmd = exec.Command(name)
+			}
+			break
+		}
+	}
+	if cmd == nil {
+		return fmt.Errorf("no clipboard command found")
+	}
+	cmd.Stdin = strings.NewReader(text)
+	return cmd.Run()
 }
