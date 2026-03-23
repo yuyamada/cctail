@@ -36,13 +36,7 @@ fi
 review_prompt=$(cat "$REVIEW_PROMPT_FILE")
 
 # --- Build Gemini API request ---
-# Escape strings for JSON embedding.
-json_escape() {
-  jq -Rs . <<< "$1"
-}
-
-system_text=$(json_escape "$review_prompt")
-user_text=$(json_escape "## Pull Request
+user_prompt="## Pull Request
 
 **Title:** ${pr_title}
 
@@ -55,30 +49,23 @@ ${pr_body}
 ${diff}
 \`\`\`
 
-Review this PR according to the guidelines. Respond with ONLY the JSON object, no markdown fences.")
+Review this PR according to the guidelines. Respond with ONLY the JSON object, no markdown fences."
 
-request_body=$(cat <<REQEOF
-{
-  "systemInstruction": {
-    "parts": [{"text": ${system_text}}]
-  },
-  "contents": [{
-    "role": "user",
-    "parts": [{"text": ${user_text}}]
-  }],
-  "generationConfig": {
-    "temperature": 0.2,
-    "responseMimeType": "application/json"
-  }
-}
-REQEOF
-)
+request_file="${TMPDIR:-/tmp}/ai-review-request.json"
+jq -n \
+  --arg system "$review_prompt" \
+  --arg user "$user_prompt" \
+  '{
+    systemInstruction: { parts: [{ text: $system }] },
+    contents: [{ role: "user", parts: [{ text: $user }] }],
+    generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
+  }' > "$request_file"
 
 # --- Call Gemini API ---
 echo "Calling Gemini API (model: ${GEMINI_MODEL})..."
 response=$(curl -s -w "\n%{http_code}" -X POST "$GEMINI_URL" \
   -H "Content-Type: application/json" \
-  -d "$request_body")
+  -d @"$request_file")
 
 http_code=$(echo "$response" | tail -1)
 response_body=$(echo "$response" | sed '$d')
