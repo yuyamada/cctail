@@ -122,12 +122,12 @@ ${summary}
 *Reviewed by Gemini ${GEMINI_MODEL}*"
 
 if [ "$verdict" = "APPROVE" ]; then
-  gh_event="APPROVE"
+  gh_flag="--approve"
 elif [ "$verdict" = "REQUEST_CHANGES" ]; then
-  gh_event="REQUEST_CHANGES"
+  gh_flag="--request-changes"
 else
   echo "::warning::Unknown verdict '${verdict}', defaulting to COMMENT"
-  gh_event="COMMENT"
+  gh_flag="--comment"
 fi
 
 # Post inline comments if any, then submit the review.
@@ -156,7 +156,7 @@ fi
 
 # Submit the review.
 gh pr review "$PR_NUMBER" --repo "$REPO" \
-  --event "$gh_event" \
+  $gh_flag \
   --body "$review_body"
 
-echo "Review submitted: ${gh_event}"
+echo "Review submitted: ${gh_flag}"
