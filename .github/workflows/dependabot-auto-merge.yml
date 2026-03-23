@@ -1,8 +1,9 @@
 name: Dependabot Auto-merge
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ["CI", "Coverage", "Lint"]
+    types: [completed]
 
 permissions:
   contents: write
@@ -11,10 +12,34 @@ permissions:
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     steps:
-      - name: Enable auto-merge
-        run: gh pr merge --auto --merge "$PR_URL"
+      - name: Merge if all checks pass
+        run: |
+          BRANCH="${{ github.event.workflow_run.head_branch }}"
+          PR_JSON=$(gh pr list --head "$BRANCH" --json number,author,statusCheckRollup)
+          PR_NUMBER=$(echo "$PR_JSON" | jq -r '.[0] | select(.author.login == "dependabot[bot]") | .number // empty')
+
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No Dependabot PR found for branch $BRANCH"
+            exit 0
+          fi
+
+          ALL_PASS=$(echo "$PR_JSON" | jq -r '
+            .[0].statusCheckRollup
+            | map(select(.conclusion != null and .conclusion != ""))
+            | if length == 0 then "false"
+              else all(.[]; .conclusion == "SUCCESS" or .conclusion == "SKIPPED")
+              | tostring
+              end')
+
+          if [ "$ALL_PASS" = "true" ]; then
+            echo "All checks passed — merging PR #$PR_NUMBER"
+            gh pr merge "$PR_NUMBER" --merge
+          else
+            echo "Not all checks passed yet — skipping"
+          fi
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
