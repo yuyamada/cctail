@@ -33,10 +33,10 @@ func NewWatcher(path string) (*Watcher, error) {
 	}
 	offset, err := f.Seek(0, io.SeekEnd)
 	if err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, err
 	}
-	f.Close()
+	_ = f.Close()
 
 	w := &Watcher{
 		path:   path,
@@ -84,7 +84,7 @@ func (w *Watcher) closeOutputChannels() {
 }
 
 func (w *Watcher) fsnotifyLoop(fsw *fsnotify.Watcher, startOffset int64) {
-	defer fsw.Close()
+	defer fsw.Close() //nolint:errcheck
 	spawned := false
 	defer func() {
 		if !spawned {
@@ -146,7 +146,7 @@ func (w *Watcher) readNewLines(startOffset int64) int64 {
 	if err != nil {
 		return startOffset
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck
 
 	if _, err := f.Seek(startOffset, io.SeekStart); err != nil {
 		return startOffset
