@@ -121,7 +121,7 @@ func run(sessionPath string, showPicker bool) (done bool, nextPath string, err e
 		return true, "", fmt.Errorf("open %s: %w", sessionPath, err)
 	}
 	messages, parser, err := session.ParseAll(f)
-	f.Close()
+	_ = f.Close()
 	if err != nil {
 		return true, "", fmt.Errorf("parse: %w", err)
 	}
