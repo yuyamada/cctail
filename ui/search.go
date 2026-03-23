@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"sort"
 	"strings"
 	"unicode"
 
@@ -138,13 +139,40 @@ func (m *Model) computeSearchMatches() {
 	prefix, remainder := parseSearchPrefix(m.searchQuery)
 
 	if prefix == "" {
-		// Default: search all visible text.
+		// Default: search all visible text (rendered content).
 		q := strings.ToLower(m.searchQuery)
+		seen := make(map[int]bool)
 		for i, line := range strings.Split(m.content, "\n") {
 			if strings.Contains(strings.ToLower(ansiStrip(line)), q) {
 				m.searchMatches = append(m.searchMatches, i)
+				seen[i] = true
 			}
 		}
+		// Also search collapsed ToolCall content (not present in m.content).
+		for _, msg := range m.messages {
+			for _, block := range msg.Blocks {
+				tc, ok := block.(session.ToolCall)
+				if !ok || m.expandedTools[tc.ID] {
+					continue
+				}
+				text := strings.ToLower(tc.Name) + " " + strings.ToLower(string(tc.Input))
+				if tc.Result != nil {
+					text += " " + strings.ToLower(tc.Result.Content)
+				}
+				if !strings.Contains(text, q) {
+					continue
+				}
+				// Find the first lineMap entry for this block (collapsed header).
+				for i, id := range m.lineMap {
+					if id == tc.ID && !seen[i] {
+						m.searchMatches = append(m.searchMatches, i)
+						seen[i] = true
+						break
+					}
+				}
+			}
+		}
+		sort.Ints(m.searchMatches)
 	} else {
 		// Build block ID → ToolCall index for prefix-filtered search.
 		toolByID := m.buildToolIndex()
@@ -206,22 +234,63 @@ func (m *Model) scrollToCurrentMatch() {
 	}
 }
 
-// nextMatch advances to the next search match (wrapping), scrolls, and refreshes.
+// expandMatchIfCollapsed checks whether the current search match is inside a
+// collapsed ToolCall block; if so, it expands the block, re-renders the
+// viewport, re-computes search matches, and re-positions searchIdx to the
+// same block so the highlighted content becomes visible.
+func (m *Model) expandMatchIfCollapsed() {
+	if m.searchIdx < 0 || m.searchIdx >= len(m.searchMatches) {
+		return
+	}
+	line := m.searchMatches[m.searchIdx]
+	if line < 0 || line >= len(m.lineMap) {
+		return
+	}
+	blockID := m.lineMap[line]
+	if blockID == "" || m.expandedTools[blockID] {
+		return
+	}
+	// Confirm the block is a ToolCall before expanding.
+	for _, msg := range m.messages {
+		for _, b := range msg.Blocks {
+			if tc, ok := b.(session.ToolCall); ok && tc.ID == blockID {
+				m.expandedTools[blockID] = true
+				m.toolRenderCache = make(map[string]string)
+				m.refreshViewport()
+				m.computeSearchMatches()
+				// Re-find searchIdx: first match line whose block is this ID.
+				for i, li := range m.searchMatches {
+					if li < len(m.lineMap) && m.lineMap[li] == blockID {
+						m.searchIdx = i
+						return
+					}
+				}
+				return
+			}
+		}
+	}
+}
+
+// nextMatch advances to the next search match (wrapping), expands collapsed
+// blocks if needed, scrolls, and refreshes.
 func (m *Model) nextMatch() {
 	if len(m.searchMatches) == 0 {
 		return
 	}
 	m.searchIdx = (m.searchIdx + 1) % len(m.searchMatches)
+	m.expandMatchIfCollapsed()
 	m.scrollToCurrentMatch()
 	m.setViewportContent()
 }
 
-// prevMatch moves to the previous search match (wrapping), scrolls, and refreshes.
+// prevMatch moves to the previous search match (wrapping), expands collapsed
+// blocks if needed, scrolls, and refreshes.
 func (m *Model) prevMatch() {
 	if len(m.searchMatches) == 0 {
 		return
 	}
 	m.searchIdx = (m.searchIdx - 1 + len(m.searchMatches)) % len(m.searchMatches)
+	m.expandMatchIfCollapsed()
 	m.scrollToCurrentMatch()
 	m.setViewportContent()
 }
