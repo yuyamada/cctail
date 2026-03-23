@@ -52,7 +52,7 @@ func dump(sessionPath string) error {
 	if err != nil {
 		return fmt.Errorf("open %s: %w", sessionPath, err)
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck
 	messages, _, err := session.ParseAll(f)
 	if err != nil {
 		return fmt.Errorf("parse: %w", err)
@@ -121,7 +121,7 @@ func run(sessionPath string, showPicker bool) (done bool, nextPath string, err e
 		return true, "", fmt.Errorf("open %s: %w", sessionPath, err)
 	}
 	messages, parser, err := session.ParseAll(f)
-	f.Close()
+	_ = f.Close()
 	if err != nil {
 		return true, "", fmt.Errorf("parse: %w", err)
 	}
