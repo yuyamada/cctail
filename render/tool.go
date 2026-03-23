@@ -37,13 +37,59 @@ func ResetDiffCache() {
 	diffCache = map[string]diffCacheEntry{}
 }
 
+// truncRunes truncates s to at most n runes, appending "…" if truncated.
+func truncRunes(s string, n int) string {
+	if len([]rune(s)) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
+}
+
 // displayToolName returns the display name for a tool, mapping internal names
 // to the labels Claude Code shows in its UI (e.g. "Edit" → "Update").
+// MCP tool names (mcp__server__tool) are rendered as "server › tool".
 func displayToolName(name string) string {
 	if name == "Edit" {
 		return "Update"
 	}
+	if strings.HasPrefix(name, "mcp__") {
+		inner := name[5:] // strip "mcp__"
+		if idx := strings.Index(inner, "__"); idx >= 0 {
+			return inner[:idx] + " › " + inner[idx+2:]
+		}
+		return inner
+	}
 	return name
+}
+
+// extractMCPArgs formats MCP tool inputs as "key=value, …" pairs.
+// MCP tools have arbitrary schemas, so we show all string-valued keys
+// sorted alphabetically — more useful than just picking the first value.
+func extractMCPArgs(input json.RawMessage) string {
+	if len(input) == 0 {
+		return ""
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(input, &m); err != nil {
+		return ""
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var parts []string
+	for _, k := range keys {
+		var s string
+		if err := json.Unmarshal(m[k], &s); err != nil {
+			continue
+		}
+		parts = append(parts, k+"="+truncRunes(s, 20))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return truncRunes(strings.Join(parts, ", "), 60)
 }
 
 // extractArgs extracts a human-readable argument representation from the JSON input.
@@ -69,35 +115,28 @@ func extractArgs(input json.RawMessage, rootDir string) string {
 		return s, true
 	}
 
-	trunc := func(s string, n int) string {
-		if len([]rune(s)) <= n {
-			return s
-		}
-		return string([]rune(s)[:n-1]) + "…"
-	}
-
 	if v, ok := getString("file_path"); ok {
 		if rootDir != "" && strings.HasPrefix(v, rootDir+"/") {
 			v = v[len(rootDir)+1:]
 		}
-		return trunc(v, 60)
+		return truncRunes(v, 60)
 	}
 	if v, ok := getString("command"); ok {
-		return trunc(v, 60)
+		return truncRunes(v, 60)
 	}
 	if v, ok := getString("pattern"); ok {
-		arg := trunc(v, 40)
+		arg := truncRunes(v, 40)
 		if p, ok := getString("path"); ok {
 			suffix := " in " + p
 			if len([]rune(arg+suffix)) > 60 {
-				suffix = " in " + trunc(p, 60-len([]rune(arg))-4)
+				suffix = " in " + truncRunes(p, 60-len([]rune(arg))-4)
 			}
 			arg += suffix
 		}
 		return arg
 	}
 	if v, ok := getString("query"); ok {
-		return trunc(v, 60)
+		return truncRunes(v, 60)
 	}
 
 	// Fallback: sort keys alphabetically, take first string value
@@ -108,7 +147,7 @@ func extractArgs(input json.RawMessage, rootDir string) string {
 	sort.Strings(keys)
 	for _, k := range keys {
 		if v, ok := getString(k); ok {
-			return trunc(v, 60)
+			return truncRunes(v, 60)
 		}
 	}
 	return ""
@@ -128,7 +167,12 @@ func ToolLine(tc session.ToolCall, width int, rootDir string) string {
 		bullet = styleBulletOk.Render("⏺")
 	}
 
-	args := extractArgs(tc.Input, rootDir)
+	var args string
+	if strings.HasPrefix(tc.Name, "mcp__") {
+		args = extractMCPArgs(tc.Input)
+	} else {
+		args = extractArgs(tc.Input, rootDir)
+	}
 	name := styleToolName.Render(displayToolName(tc.Name))
 	line := bullet + " " + name + "(" + args + ")"
 

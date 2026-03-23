@@ -14,6 +14,13 @@ import (
 	"github.com/yuyamada/cctail/session"
 )
 
+// Shared overlay styles — keep in sync with render/ package conventions.
+var (
+	styleOverlayHeader   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
+	styleOverlayDim      = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	styleOverlaySelected = lipgloss.NewStyle().Background(lipgloss.Color("235")).Foreground(lipgloss.Color("15"))
+)
+
 // clearStatusMsg is sent after a delay to reset a temporary status label.
 // It only clears the label if it still matches the original value.
 type clearCopiedMsg struct{ label string }
@@ -716,9 +723,9 @@ func (m Model) renderSplitView() string {
 
 // renderSelectorOverlay renders a full-screen session picker overlay.
 func (m Model) renderSelectorOverlay() string {
-	header := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
-	dim := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
-	selected := lipgloss.NewStyle().Background(lipgloss.Color("235")).Foreground(lipgloss.Color("15"))
+	header := styleOverlayHeader
+	dim := styleOverlayDim
+	selected := styleOverlaySelected
 
 	var sb strings.Builder
 	sb.WriteString(header.Render("  Select session for split pane") + "\n")
@@ -1241,8 +1248,8 @@ func (m *Model) renderStats() string {
 		return fmt.Sprintf("%d", n)
 	}
 
-	header := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
-	dim := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	header := styleOverlayHeader
+	dim := styleOverlayDim
 	bold := lipgloss.NewStyle().Bold(true)
 
 	var sb strings.Builder

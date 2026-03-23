@@ -318,3 +318,42 @@ func TestToolCollapsedPreview_WriteShowsDiff(t *testing.T) {
 		t.Errorf("expected '+' lines for Write: %q", out)
 	}
 }
+
+func TestDisplayToolName_MCP(t *testing.T) {
+	cases := []struct {
+		input string
+		want  string
+	}{
+		{"mcp__github__create_issue", "github › create_issue"},
+		{"mcp__claude_ai_Notion__notion-search", "claude_ai_Notion › notion-search"},
+		{"mcp__slack__post_message", "slack › post_message"},
+		{"mcp__simple", "simple"}, // no second __ separator
+	}
+	for _, c := range cases {
+		got := displayToolName(c.input)
+		if got != c.want {
+			t.Errorf("displayToolName(%q) = %q, want %q", c.input, got, c.want)
+		}
+	}
+}
+
+func TestExtractMCPArgs(t *testing.T) {
+	input := json.RawMessage(`{"owner":"yuyamada","repo":"cctail","title":"Bug report"}`)
+	got := extractMCPArgs(input)
+	// Keys sorted: owner, repo, title
+	if !strings.Contains(got, "owner=") || !strings.Contains(got, "repo=") || !strings.Contains(got, "title=") {
+		t.Errorf("expected key=value pairs, got %q", got)
+	}
+}
+
+func TestToolLine_MCP(t *testing.T) {
+	tc := session.ToolCall{
+		ID:    "1",
+		Name:  "mcp__github__create_issue",
+		Input: json.RawMessage(`{"owner":"yuyamada","repo":"cctail","title":"Bug"}`),
+	}
+	line := ToolLine(tc, 120, "")
+	if !strings.Contains(line, "github › create_issue") {
+		t.Errorf("expected MCP display name in line: %q", line)
+	}
+}
