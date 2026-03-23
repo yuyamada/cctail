@@ -82,6 +82,16 @@ type Model struct {
 
 	// Stats overlay
 	statsMode bool // true when the stats overlay is visible
+
+	// Split view state
+	splitPane      *Model           // non-nil when split view is open
+	activePaneLeft bool             // true = left (main) pane has keyboard focus
+	splitWatcher   *session.Watcher // owns the second-pane watcher (Close on split exit)
+	splitParser    *session.Parser  // parser state for the split watcher
+
+	// Session selector overlay (opened with S key)
+	selectorMode bool
+	selectorIdx  int
 }
 
 // toolCacheKey returns a cache key for a tool call render, encoding all inputs
@@ -112,11 +122,12 @@ func NewModel(cfg Config) Model {
 		expandedTools:   make(map[string]bool),
 		fullExpandTools: make(map[string]bool),
 		toolRenderCache: make(map[string]string),
-		viewport:      vp,
-		keys:          DefaultKeyMap(),
-		width:         cfg.Width,
-		height:        cfg.Height,
-		searchIdx:     -1,
+		viewport:        vp,
+		keys:            DefaultKeyMap(),
+		width:           cfg.Width,
+		height:          cfg.Height,
+		searchIdx:       -1,
+		activePaneLeft:  true,
 	}
 }
 
@@ -162,12 +173,27 @@ func (m Model) Init() tea.Cmd { return nil }
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width = msg.Width
 		m.height = msg.Height
-		m.viewport.Width = msg.Width
-		m.viewport.Height = msg.Height - 2
-		m.toolRenderCache = make(map[string]string)
-		m.refreshViewport()
+		if m.splitPane != nil {
+			halfW := msg.Width / 2
+			rightW := msg.Width - halfW - 1 // -1 for divider column
+			m.width = halfW
+			m.viewport.Width = halfW
+			m.viewport.Height = msg.Height - 2
+			m.toolRenderCache = make(map[string]string)
+			m.refreshViewport()
+			m.splitPane.width = rightW
+			m.splitPane.viewport.Width = rightW
+			m.splitPane.viewport.Height = msg.Height - 2
+			m.splitPane.toolRenderCache = make(map[string]string)
+			m.splitPane.refreshViewport()
+		} else {
+			m.width = msg.Width
+			m.viewport.Width = msg.Width
+			m.viewport.Height = msg.Height - 2
+			m.toolRenderCache = make(map[string]string)
+			m.refreshViewport()
+		}
 
 	case NewLineMsg:
 		m.AddMessage(msg.Message)
@@ -202,6 +228,73 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statusLabel = ""
 		}
 
+	case splitOpenedMsg:
+		if msg.err != nil {
+			m.statusLabel = "split failed"
+			return m, nil
+		}
+		halfW := m.width / 2
+		rightW := m.width - halfW - 1
+		splitModel := NewModel(Config{
+			Width:       rightW,
+			Height:      m.height,
+			SessionInfo: msg.info,
+			AllSessions: m.cfg.AllSessions,
+		})
+		splitModel.LoadMessages(msg.messages)
+		m.splitPane = &splitModel
+		m.splitWatcher = msg.watcher
+		m.splitParser = msg.parser
+		// Resize left pane to half-width.
+		m.width = halfW
+		m.viewport.Width = halfW
+		m.toolRenderCache = make(map[string]string)
+		m.refreshViewport()
+		return m, waitForSplitLine(msg.watcher.Lines(), msg.watcher.Status(), msg.parser)
+
+	case SplitNewLineMsg:
+		if m.splitPane == nil {
+			return m, nil
+		}
+		m.splitPane.AddMessage(msg.Message)
+		if m.splitPane.followMode {
+			m.splitPane.viewport.GotoBottom()
+		}
+		return m, waitForSplitLine(m.splitWatcher.Lines(), m.splitWatcher.Status(), m.splitParser)
+
+	case SplitToolResultMsg:
+		if m.splitPane == nil {
+			return m, nil
+		}
+		sp := m.splitPane
+		for i, smsg := range sp.messages {
+			for j, b := range smsg.Blocks {
+				if tc, ok := b.(session.ToolCall); ok && tc.ID == msg.UpdatedToolCall.ID {
+					sp.messages[i].Blocks[j] = msg.UpdatedToolCall
+				}
+			}
+		}
+		sp.refreshViewport()
+		return m, waitForSplitLine(m.splitWatcher.Lines(), m.splitWatcher.Status(), m.splitParser)
+
+	case SplitInterruptMsg:
+		if m.splitPane == nil {
+			return m, nil
+		}
+		sp := m.splitPane
+		if len(sp.messages) > 0 {
+			last := len(sp.messages) - 1
+			sp.messages[last].Blocks = append(sp.messages[last].Blocks, msg.Block)
+		}
+		sp.refreshViewport()
+		return m, waitForSplitLine(m.splitWatcher.Lines(), m.splitWatcher.Status(), m.splitParser)
+
+	case SplitStatusMsg:
+		if m.splitPane != nil {
+			m.splitPane.statusLabel = msg.Label
+		}
+		return m, waitForSplitLine(m.splitWatcher.Lines(), m.splitWatcher.Status(), m.splitParser)
+
 	case tea.MouseMsg:
 		if msg.Type == tea.MouseLeft {
 			absLine := m.viewport.YOffset + msg.Y
@@ -212,7 +305,87 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyMsg:
-		// Search mode intercepts all keys first.
+		// Session selector overlay intercepts all keys.
+		if m.selectorMode {
+			switch {
+			case msg.Type == tea.KeyEscape:
+				m.selectorMode = false
+			case msg.String() == "j" || msg.Type == tea.KeyDown:
+				if n := len(m.cfg.AllSessions); n > 0 {
+					m.selectorIdx = (m.selectorIdx + 1) % n
+				}
+			case msg.String() == "k" || msg.Type == tea.KeyUp:
+				if n := len(m.cfg.AllSessions); n > 0 {
+					m.selectorIdx = (m.selectorIdx - 1 + n) % n
+				}
+			case msg.Type == tea.KeyEnter:
+				if len(m.cfg.AllSessions) > 0 {
+					selected := m.cfg.AllSessions[m.selectorIdx]
+					m.selectorMode = false
+					return m, openSplitCmd(selected)
+				}
+			}
+			return m, nil
+		}
+
+		// Global keys — always handled by the outer model regardless of active pane.
+		// This includes any key that could trigger tea.Quit or session navigation,
+		// which must not be forwarded to the split pane's Update.
+		switch {
+		case msg.String() == "q" || msg.Type == tea.KeyCtrlC:
+			return m, tea.Quit
+		case msg.String() == "S":
+			if m.splitPane != nil {
+				m.closeSplit()
+			} else if len(m.cfg.AllSessions) > 0 {
+				m.selectorMode = true
+				m.selectorIdx = 0
+			} else {
+				m.statusLabel = "no sessions available"
+				return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg {
+					return clearCopiedMsg{label: "no sessions available"}
+				})
+			}
+			return m, nil
+		case msg.Type == tea.KeyTab && m.splitPane != nil:
+			m.activePaneLeft = !m.activePaneLeft
+			m.setViewportContent()
+			m.splitPane.setViewportContent()
+			return m, nil
+		// [, ], s always navigate the main (left) session, regardless of active pane.
+		case msg.String() == "[":
+			all := m.cfg.AllSessions
+			idx := m.cfg.SessionIdx
+			if len(all) > 0 && idx > 0 {
+				m.nextSessionPath = all[idx-1].Path
+				return m, tea.Quit
+			}
+			m.statusLabel = "no older session"
+			return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearCopiedMsg{label: "no older session"} })
+		case msg.String() == "]":
+			all := m.cfg.AllSessions
+			idx := m.cfg.SessionIdx
+			if len(all) > 0 && idx < len(all)-1 {
+				m.nextSessionPath = all[idx+1].Path
+				return m, tea.Quit
+			}
+			m.statusLabel = "no newer session"
+			return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearCopiedMsg{label: "no newer session"} })
+		case msg.String() == "s":
+			m.switchSession = true
+			return m, tea.Quit
+		}
+
+		// Forward all other keys to the right (split) pane when it is active.
+		if !m.activePaneLeft && m.splitPane != nil {
+			newSplit, cmd := m.splitPane.Update(msg)
+			if sm, ok := newSplit.(Model); ok {
+				*m.splitPane = sm
+			}
+			return m, cmd
+		}
+
+		// Search mode intercepts remaining keys for the left (active) pane.
 		if m.searchMode {
 			switch {
 			case msg.Type == tea.KeyEscape:
@@ -428,29 +601,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			return m, nil
-		case msg.String() == "[":
-			all := m.cfg.AllSessions
-			idx := m.cfg.SessionIdx
-			if len(all) > 0 && idx > 0 {
-				m.nextSessionPath = all[idx-1].Path
-				return m, tea.Quit
-			}
-			m.statusLabel = "no older session"
-			return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearCopiedMsg{label: "no older session"} })
-		case msg.String() == "]":
-			all := m.cfg.AllSessions
-			idx := m.cfg.SessionIdx
-			if len(all) > 0 && idx < len(all)-1 {
-				m.nextSessionPath = all[idx+1].Path
-				return m, tea.Quit
-			}
-			m.statusLabel = "no newer session"
-			return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearCopiedMsg{label: "no newer session"} })
-		case msg.String() == "s":
-			m.switchSession = true
-			return m, tea.Quit
-		case msg.String() == "q" || msg.Type == tea.KeyCtrlC:
-			return m, tea.Quit
 		}
 	}
 
@@ -467,6 +617,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
+	if m.selectorMode {
+		return m.renderSelectorOverlay()
+	}
+	if m.splitPane != nil {
+		return m.renderSplitView()
+	}
 	footer := m.renderFooter()
 	if m.statsMode {
 		overlay := m.renderStats()
@@ -476,9 +632,20 @@ func (m Model) View() string {
 }
 
 func (m Model) renderFooter() string {
-	style := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	return m.renderFooterPadded(true, m.width)
+}
+
+// renderFooterPadded renders the status footer padded to width.
+// isActive controls the text color: active pane is brighter than inactive.
+func (m Model) renderFooterPadded(isActive bool, width int) string {
+	var style lipgloss.Style
+	if isActive {
+		style = lipgloss.NewStyle().Foreground(lipgloss.Color("7"))
+	} else {
+		style = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	}
 	if m.searchMode {
-		return style.Render(fmt.Sprintf("  /%s  Enter:search  Esc:clear", m.searchQuery))
+		return style.Width(width).Render(fmt.Sprintf("  /%s  Enter:search  Esc:clear", m.searchQuery))
 	}
 	if m.searchQuery != "" {
 		var matchInfo string
@@ -487,7 +654,7 @@ func (m Model) renderFooter() string {
 		} else {
 			matchInfo = "  [no match]"
 		}
-		return style.Render(fmt.Sprintf("  /%s%s  n:next  N:prev  Esc:clear", m.searchQuery, matchInfo))
+		return style.Width(width).Render(fmt.Sprintf("  /%s%s  n:next  N:prev  Esc:clear", m.searchQuery, matchInfo))
 	}
 	sid := m.cfg.SessionInfo.ShortID
 	parts := fmt.Sprintf("  [%s]  [L:%d C:%d]", sid, m.cursorLine, m.cursorCol)
@@ -503,7 +670,88 @@ func (m Model) renderFooter() string {
 	if label := m.filterMode.FilterLabel(); label != "" {
 		parts += "  [filter: " + label + "]"
 	}
-	return style.Render(parts)
+	return style.Width(width).Render(parts)
+}
+
+// renderSplitView renders the left and right panes side by side with a divider.
+func (m Model) renderSplitView() string {
+	halfW := m.width
+	rightW := m.splitPane.width
+	divStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+
+	vpHeight := m.viewport.Height
+	divLines := make([]string, vpHeight)
+	for i := range divLines {
+		divLines[i] = divStyle.Render("│")
+	}
+	divider := strings.Join(divLines, "\n")
+
+	// Left content.
+	var leftContent string
+	if m.statsMode {
+		leftContent = lipgloss.NewStyle().Width(halfW).Height(vpHeight).Render(m.renderStats())
+	} else {
+		leftContent = lipgloss.NewStyle().Width(halfW).Height(vpHeight).Render(m.viewport.View())
+	}
+
+	// Right content.
+	var rightContent string
+	if m.splitPane.statsMode {
+		rightContent = lipgloss.NewStyle().Width(rightW).Height(vpHeight).Render(m.splitPane.renderStats())
+	} else {
+		rightContent = lipgloss.NewStyle().Width(rightW).Height(vpHeight).Render(m.splitPane.viewport.View())
+	}
+
+	content := lipgloss.JoinHorizontal(lipgloss.Top, leftContent, divider, rightContent)
+
+	// Footer row: two half-width footers separated by the divider character.
+	leftFooter := m.renderFooterPadded(m.activePaneLeft, halfW)
+	rightFooter := m.splitPane.renderFooterPadded(!m.activePaneLeft, rightW)
+	footer := leftFooter + divStyle.Render("│") + rightFooter
+
+	return lipgloss.JoinVertical(lipgloss.Left, content, footer)
+}
+
+// renderSelectorOverlay renders a full-screen session picker overlay.
+func (m Model) renderSelectorOverlay() string {
+	header := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
+	dim := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	selected := lipgloss.NewStyle().Background(lipgloss.Color("235")).Foreground(lipgloss.Color("15"))
+
+	var sb strings.Builder
+	sb.WriteString(header.Render("  Select session for split pane") + "\n")
+	sb.WriteString("\n")
+	for i, s := range m.cfg.AllSessions {
+		label := fmt.Sprintf("  %s  %s  %d msgs", s.ShortID, s.ModTime.Format("01-02 15:04"), s.MessageCount)
+		if s.Active {
+			label += "  (active)"
+		}
+		if i == m.selectorIdx {
+			sb.WriteString(selected.Render(label) + "\n")
+		} else {
+			sb.WriteString(label + "\n")
+		}
+	}
+	sb.WriteString("\n")
+	sb.WriteString(dim.Render("  Enter:open  Esc:cancel  j/k:navigate"))
+	return sb.String()
+}
+
+// closeSplit closes the split pane, stops the watcher, and restores the left
+// pane to full width.
+func (m *Model) closeSplit() {
+	if m.splitWatcher != nil {
+		m.splitWatcher.Close()
+		m.splitWatcher = nil
+	}
+	m.splitParser = nil
+	m.splitPane = nil
+	m.activePaneLeft = true
+	// Restore left pane to the full terminal width.
+	m.width = m.cfg.Width
+	m.viewport.Width = m.cfg.Width
+	m.toolRenderCache = make(map[string]string)
+	m.refreshViewport()
 }
 
 // renderMessageBlocks renders a single message's blocks into content + lineMap slice.
