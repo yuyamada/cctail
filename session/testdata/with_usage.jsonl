@@ -1,0 +1,4 @@
+{"type":"user","uuid":"u1","timestamp":"2024-01-01T12:00:00Z","message":{"role":"user","content":"Hello"}}
+{"type":"assistant","uuid":"a1","timestamp":"2024-01-01T12:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"Hi!"}],"usage":{"input_tokens":100,"output_tokens":25,"cache_creation_input_tokens":500,"cache_read_input_tokens":200}}}
+{"type":"user","uuid":"u2","timestamp":"2024-01-01T12:00:02Z","message":{"role":"user","content":"Thanks"}}
+{"type":"assistant","uuid":"a2","timestamp":"2024-01-01T12:00:03Z","message":{"role":"assistant","content":[{"type":"text","text":"You're welcome!"}],"usage":{"input_tokens":150,"output_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":700}}}

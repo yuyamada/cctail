@@ -166,6 +166,45 @@ func TestParseCaveatSuppressed(t *testing.T) {
 	}
 }
 
+func TestParseUsage(t *testing.T) {
+	f, err := os.Open("testdata/with_usage.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	msgs, _, err := session.ParseAll(f)
+	if err != nil {
+		t.Fatalf("ParseAll error: %v", err)
+	}
+	if len(msgs) != 4 {
+		t.Fatalf("want 4 messages, got %d", len(msgs))
+	}
+
+	// User messages should have zero usage.
+	if msgs[0].Usage.Total() != 0 {
+		t.Errorf("user message should have zero usage, got %+v", msgs[0].Usage)
+	}
+
+	// First assistant message.
+	u1 := msgs[1].Usage
+	if u1.InputTokens != 100 || u1.OutputTokens != 25 {
+		t.Errorf("msg[1] usage: want in=100 out=25, got %+v", u1)
+	}
+	if u1.CacheCreationTokens != 500 || u1.CacheReadTokens != 200 {
+		t.Errorf("msg[1] cache: want create=500 read=200, got %+v", u1)
+	}
+
+	// Second assistant message.
+	u2 := msgs[3].Usage
+	if u2.InputTokens != 150 || u2.OutputTokens != 10 {
+		t.Errorf("msg[3] usage: want in=150 out=10, got %+v", u2)
+	}
+	if u2.CacheReadTokens != 700 {
+		t.Errorf("msg[3] cache read: want 700, got %d", u2.CacheReadTokens)
+	}
+}
+
 func TestParseMalformedLine(t *testing.T) {
 	f, err := os.Open("testdata/with_malformed.jsonl")
 	if err != nil {

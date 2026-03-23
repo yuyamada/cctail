@@ -51,12 +51,24 @@ type ToolResult struct {
 	IsError bool
 }
 
+// Usage holds token consumption for a single assistant turn.
+type Usage struct {
+	InputTokens         int
+	OutputTokens        int
+	CacheCreationTokens int
+	CacheReadTokens     int
+}
+
+// Total returns the sum of input and output tokens.
+func (u Usage) Total() int { return u.InputTokens + u.OutputTokens }
+
 // Message is the top-level unit displayed in the viewport.
 type Message struct {
 	UUID      string
 	Timestamp time.Time
 	Role      Role
 	Blocks    []Block
+	Usage     Usage // populated for assistant messages; zero for user messages
 }
 
 // SkillBlock holds a skill injection that was prepended as a user prompt block.
