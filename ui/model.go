@@ -1253,7 +1253,7 @@ func (m *Model) renderStats() string {
 		fmt.Fprintf(&sb, "  Cache written:  %s\n", dim.Render(fmtK(totalCacheCreate)))
 	}
 	if totalCacheRead > 0 {
-		sb.WriteString(fmt.Sprintf("  Cache read:     %s\n", dim.Render(fmtK(totalCacheRead))))
+		fmt.Fprintf(&sb, "  Cache read:     %s\n", dim.Render(fmtK(totalCacheRead)))
 	}
 	sb.WriteString("\n")
 	sb.WriteString(header.Render("  Tool Usage") + "\n")
@@ -1272,9 +1272,9 @@ func (m *Model) renderStats() string {
 		sb.WriteString(line + "\n")
 	}
 	if len(tools) > 0 {
-		sb.WriteString(fmt.Sprintf("  %-20s %3d calls", "Total", totalCalls))
+		fmt.Fprintf(&sb, "  %-20s %3d calls", "Total", totalCalls)
 		if totalErrors > 0 {
-			sb.WriteString(fmt.Sprintf("  (%d errors)", totalErrors))
+			fmt.Fprintf(&sb, "  (%d errors)", totalErrors)
 		}
 		sb.WriteString("\n")
 	}

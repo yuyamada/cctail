@@ -146,7 +146,7 @@ func (w *Watcher) readNewLines(startOffset int64) int64 {
 	if err != nil {
 		return startOffset
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck
 
 	if _, err := f.Seek(startOffset, io.SeekStart); err != nil {
 		return startOffset

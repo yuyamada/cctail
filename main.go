@@ -52,7 +52,7 @@ func dump(sessionPath string) error {
 	if err != nil {
 		return fmt.Errorf("open %s: %w", sessionPath, err)
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck
 	messages, _, err := session.ParseAll(f)
 	if err != nil {
 		return fmt.Errorf("parse: %w", err)
