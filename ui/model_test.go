@@ -366,7 +366,7 @@ func TestMouseIgnoresNonToolLine(t *testing.T) {
 
 	// Click at Y=1 (which maps to the text line, not a tool)
 	// This should be a no-op and not panic
-	updated, _ := m.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 1})
+	updated, _ := m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonLeft, X: 0, Y: 1})
 	m2 := updated.(ui.Model)
 	view2 := m2.View()
 

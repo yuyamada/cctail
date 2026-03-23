@@ -251,11 +251,12 @@ func renderTable(lines []string, maxWidth int) string {
 			sb.WriteString(border)
 			for j := 0; j < numCols; j++ {
 				var line string
-				if lineIdx < len(cells[j]) {
+				switch {
+				case lineIdx < len(cells[j]):
 					line = cells[j][lineIdx]
-				} else if row.isHeader {
+				case row.isHeader:
 					line = styleTableHeader.Render(strings.Repeat(" ", colWidths[j]))
-				} else {
+				default:
 					line = strings.Repeat(" ", colWidths[j])
 				}
 				sb.WriteString(" " + line + " ")
