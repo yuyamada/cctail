@@ -341,8 +341,8 @@ func buildEditDiff(tc session.ToolCall) (lines []diffLine, filePath, oldText, ne
 		return cached.lines, cached.filePath, cached.oldText, cached.newText
 	}
 	var entry diffCacheEntry
-	switch {
-	case tc.Name == "Edit":
+	switch tc.Name {
+	case "Edit":
 		old, nw, ok := parseEditArgs(tc.Input)
 		if !ok {
 			return nil, "", "", ""
@@ -350,7 +350,7 @@ func buildEditDiff(tc session.ToolCall) (lines []diffLine, filePath, oldText, ne
 		fp := extractFilePath(tc.Input)
 		old, nw = ExpandTabs(old), ExpandTabs(nw)
 		entry = diffCacheEntry{computeLineDiff(old, nw), fp, old, nw}
-	case tc.Name == "Write":
+	case "Write":
 		content, ok := parseWriteContent(tc.Input)
 		if !ok {
 			return nil, "", "", ""

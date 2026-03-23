@@ -38,7 +38,7 @@ func openSplitCmd(info session.SessionInfo) tea.Cmd {
 			return splitOpenedMsg{err: err}
 		}
 		messages, parser, err := session.ParseAll(f)
-		f.Close()
+		_ = f.Close()
 		if err != nil {
 			return splitOpenedMsg{err: err}
 		}
