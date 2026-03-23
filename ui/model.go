@@ -591,38 +591,6 @@ func (m *Model) refreshViewport() {
 	m.setViewportContent()
 }
 
-// snapFocusToViewport moves focusedID to the first visible focusable block when
-// the focused block has scrolled off-screen. Called after every viewport scroll.
-func (m *Model) snapFocusToViewport() {
-	if m.focusedID == "" {
-		return
-	}
-	// Check whether the focused block's first line is within the visible window.
-	for i, id := range m.lineMap {
-		if id == m.focusedID {
-			if i >= m.viewport.YOffset && i < m.viewport.YOffset+m.viewport.Height {
-				return // still visible — nothing to do
-			}
-			break // off-screen
-		}
-	}
-	// Off-screen: move focus to the first focusable block visible in the viewport.
-	seen := map[string]bool{}
-	for i, id := range m.lineMap {
-		if i < m.viewport.YOffset || i >= m.viewport.YOffset+m.viewport.Height {
-			continue
-		}
-		if id != "" && !seen[id] {
-			seen[id] = true
-			m.focusedID = id
-			m.refreshViewport()
-			return
-		}
-	}
-	// No focusable block visible (e.g. pure-text region) — clear focus.
-	m.focusedID = ""
-	m.refreshViewport()
-}
 
 // padLines prepends a leading space and pads each line to exactly width visual
 // columns. The leading space mirrors the ▌ column used by applyFocusBorder so
@@ -758,16 +726,6 @@ func focusedIndex(ids []string, current string) int {
 	return -1
 }
 
-// focusedIndexOrFirst returns the index of current in ids, or 0 if not found.
-// Shift+Tab (FocusPrev) uses 0 as the sentinel so (0-1+N)%N = N-1 wraps to the last block.
-func focusedIndexOrFirst(ids []string, current string) int {
-	for i, id := range ids {
-		if id == current {
-			return i
-		}
-	}
-	return 0
-}
 
 // blockOrder returns the IDs of all focusable blocks in document order,
 // including text blocks (which use synthetic IDs).
