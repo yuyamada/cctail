@@ -61,22 +61,31 @@ jq -n \
     generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
   }' > "$request_file"
 
-# --- Call Gemini API (with model fallback on quota errors) ---
+# --- Call Gemini API (with retry + model fallback on quota errors) ---
+# On 429, retry once after 30s before falling back to next model.
 http_code=""
 response_body=""
 GEMINI_MODEL=""
 for model in $GEMINI_MODELS; do
   GEMINI_URL="https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}"
-  echo "Calling Gemini API (model: ${model})..."
-  response=$(curl -s -w "\n%{http_code}" -X POST "$GEMINI_URL" \
-    -H "Content-Type: application/json" \
-    -d @"$request_file")
-  http_code=$(echo "$response" | tail -1)
-  response_body=$(echo "$response" | sed '$d')
-  if [ "$http_code" = "200" ]; then
-    GEMINI_MODEL="$model"
-    break
-  fi
+  for attempt in 1 2; do
+    echo "Calling Gemini API (model: ${model}, attempt: ${attempt})..."
+    response=$(curl -s -w "\n%{http_code}" -X POST "$GEMINI_URL" \
+      -H "Content-Type: application/json" \
+      -d @"$request_file")
+    http_code=$(echo "$response" | tail -1)
+    response_body=$(echo "$response" | sed '$d')
+    if [ "$http_code" = "200" ]; then
+      GEMINI_MODEL="$model"
+      break 2
+    fi
+    if [ "$http_code" = "429" ] && [ "$attempt" = "1" ]; then
+      echo "::warning::Model ${model} returned 429 (rate limit), retrying in 35s..."
+      sleep 35
+    else
+      break
+    fi
+  done
   echo "::warning::Model ${model} returned HTTP ${http_code}, trying next model..."
 done
 
