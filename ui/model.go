@@ -75,6 +75,9 @@ type Model struct {
 
 	// Filter state
 	filterMode FilterMode // active message type filter
+
+	// Stats overlay
+	statsMode bool // true when the stats overlay is visible
 }
 
 // toolCacheKey returns a cache key for a tool call render, encoding all inputs
@@ -239,11 +242,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.followMode = false
 			m.setViewportContent()
 			return m, nil
+		case msg.Type == tea.KeyEscape && m.statsMode:
+			m.statsMode = false
+			return m, nil
 		case msg.Type == tea.KeyEscape && m.searchQuery != "":
 			m.searchQuery = ""
 			m.searchMatches = nil
 			m.searchIdx = -1
 			m.setViewportContent()
+			return m, nil
+		case msg.String() == "i":
+			m.statsMode = !m.statsMode
 			return m, nil
 		case msg.String() == "n":
 			m.nextMatch() // no-op when searchMatches is empty
@@ -433,6 +442,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) View() string {
 	footer := m.renderFooter()
+	if m.statsMode {
+		overlay := m.renderStats()
+		return lipgloss.JoinVertical(lipgloss.Left, overlay, footer)
+	}
 	return lipgloss.JoinVertical(lipgloss.Left, m.viewport.View(), footer)
 }
 
@@ -893,4 +906,105 @@ func copyToClipboard(text string) error {
 	}
 	cmd.Stdin = strings.NewReader(text)
 	return cmd.Run()
+}
+
+// renderStats builds the stats overlay showing token usage and tool call counts.
+func (m *Model) renderStats() string {
+	// Aggregate token usage across all messages.
+	var totalIn, totalOut, totalCacheCreate, totalCacheRead int
+	for _, msg := range m.messages {
+		totalIn += msg.Usage.InputTokens
+		totalOut += msg.Usage.OutputTokens
+		totalCacheCreate += msg.Usage.CacheCreationTokens
+		totalCacheRead += msg.Usage.CacheReadTokens
+	}
+
+	// Count tool calls by name.
+	type toolStat struct {
+		name   string
+		calls  int
+		errors int
+	}
+	toolIndex := map[string]int{}
+	var tools []toolStat
+	for _, msg := range m.messages {
+		for _, block := range msg.Blocks {
+			tc, ok := block.(session.ToolCall)
+			if !ok {
+				continue
+			}
+			idx, exists := toolIndex[tc.Name]
+			if !exists {
+				idx = len(tools)
+				toolIndex[tc.Name] = idx
+				tools = append(tools, toolStat{name: tc.Name})
+			}
+			tools[idx].calls++
+			if tc.Result != nil && tc.Result.IsError {
+				tools[idx].errors++
+			}
+		}
+	}
+
+	// Sort tools by call count descending.
+	for i := 1; i < len(tools); i++ {
+		for j := i; j > 0 && tools[j].calls > tools[j-1].calls; j-- {
+			tools[j], tools[j-1] = tools[j-1], tools[j]
+		}
+	}
+
+	fmtK := func(n int) string {
+		if n >= 1000 {
+			return fmt.Sprintf("%.1fk", float64(n)/1000)
+		}
+		return fmt.Sprintf("%d", n)
+	}
+
+	header := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("12"))
+	dim := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	bold := lipgloss.NewStyle().Bold(true)
+
+	var sb strings.Builder
+	sb.WriteString(header.Render("  Token Usage") + "\n")
+	sb.WriteString(fmt.Sprintf("  Input:          %s\n", bold.Render(fmtK(totalIn))))
+	sb.WriteString(fmt.Sprintf("  Output:         %s\n", bold.Render(fmtK(totalOut))))
+	if totalCacheCreate > 0 {
+		sb.WriteString(fmt.Sprintf("  Cache written:  %s\n", dim.Render(fmtK(totalCacheCreate))))
+	}
+	if totalCacheRead > 0 {
+		sb.WriteString(fmt.Sprintf("  Cache read:     %s\n", dim.Render(fmtK(totalCacheRead))))
+	}
+	sb.WriteString("\n")
+	sb.WriteString(header.Render("  Tool Usage") + "\n")
+	if len(tools) == 0 {
+		sb.WriteString(dim.Render("  (no tool calls)") + "\n")
+	}
+	totalCalls := 0
+	totalErrors := 0
+	for _, t := range tools {
+		totalCalls += t.calls
+		totalErrors += t.errors
+		line := fmt.Sprintf("  %-20s %3d calls", t.name, t.calls)
+		if t.errors > 0 {
+			line += fmt.Sprintf("  (%d errors)", t.errors)
+		}
+		sb.WriteString(line + "\n")
+	}
+	if len(tools) > 0 {
+		sb.WriteString(fmt.Sprintf("  %-20s %3d calls", "Total", totalCalls))
+		if totalErrors > 0 {
+			sb.WriteString(fmt.Sprintf("  (%d errors)", totalErrors))
+		}
+		sb.WriteString("\n")
+	}
+	sb.WriteString("\n")
+	sb.WriteString(dim.Render("  i or Esc: close"))
+
+	// Pad to fill the viewport height.
+	lines := strings.Count(sb.String(), "\n")
+	for lines < m.viewport.Height {
+		sb.WriteString("\n")
+		lines++
+	}
+	return sb.String()
 }

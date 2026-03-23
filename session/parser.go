@@ -23,6 +23,14 @@ type rawEntry struct {
 
 type rawMessage struct {
 	Content json.RawMessage `json:"content"`
+	Usage   rawUsage        `json:"usage"`
+}
+
+type rawUsage struct {
+	InputTokens         int `json:"input_tokens"`
+	OutputTokens        int `json:"output_tokens"`
+	CacheCreationTokens int `json:"cache_creation_input_tokens"`
+	CacheReadTokens     int `json:"cache_read_input_tokens"`
 }
 
 type rawBlock struct {
@@ -121,6 +129,16 @@ func (p *Parser) parseLine(line []byte) (msg Message, isToolResult bool, err err
 		msg.Role = RoleAssistant
 	default:
 		return msg, true, nil // unknown type (progress, system, etc.): skip silently
+	}
+
+	if entry.Type == "assistant" {
+		u := entry.Message.Usage
+		msg.Usage = Usage{
+			InputTokens:         u.InputTokens,
+			OutputTokens:        u.OutputTokens,
+			CacheCreationTokens: u.CacheCreationTokens,
+			CacheReadTokens:     u.CacheReadTokens,
+		}
 	}
 
 	blocks, allToolResults, err := p.parseContent(entry.Message.Content)
