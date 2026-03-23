@@ -1,13 +1,15 @@
+version: "2"
+
 linters:
   enable:
     - errcheck
     - staticcheck
     - unused
     - gocritic
-linters-settings:
-  gocritic:
-    disabled-checks:
-      - commentedOutCode
+  settings:
+    gocritic:
+      disabled-checks:
+        - commentedOutCode
 issues:
   exclude-rules:
     - path: _test\.go
