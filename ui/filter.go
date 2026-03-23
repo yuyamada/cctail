@@ -10,6 +10,7 @@ const (
 	FilterUser                        // user messages only
 	FilterAssistant                   // assistant text only
 	FilterTools                       // tool calls only
+	FilterErrors                      // error tool results only
 )
 
 // FilterLabel returns a short label for display in the footer.
@@ -21,6 +22,8 @@ func (f FilterMode) FilterLabel() string {
 		return "assistant"
 	case FilterTools:
 		return "tools"
+	case FilterErrors:
+		return "errors"
 	default:
 		return ""
 	}
@@ -32,7 +35,7 @@ func shouldRenderBlock(mode FilterMode, msg session.Message, block session.Block
 	if mode == FilterAll {
 		return true
 	}
-	switch block.(type) {
+	switch b := block.(type) {
 	case session.TextBlock:
 		if mode == FilterUser && msg.Role == session.RoleUser {
 			return true
@@ -42,6 +45,9 @@ func shouldRenderBlock(mode FilterMode, msg session.Message, block session.Block
 		}
 		return false
 	case session.ToolCall:
+		if mode == FilterErrors {
+			return b.Result != nil && b.Result.IsError
+		}
 		return mode == FilterTools
 	case session.SkillBlock:
 		return mode == FilterTools
