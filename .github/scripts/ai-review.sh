@@ -38,7 +38,7 @@ review_prompt=$(cat "$REVIEW_PROMPT_FILE")
 # --- Build Gemini API request ---
 # Escape strings for JSON embedding.
 json_escape() {
-  python3 -c "import json,sys; print(json.dumps(sys.stdin.read()))" <<< "$1"
+  jq -Rs . <<< "$1"
 }
 
 system_text=$(json_escape "$review_prompt")
