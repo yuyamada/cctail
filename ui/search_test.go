@@ -3,6 +3,8 @@ package ui
 import (
 	"strings"
 	"testing"
+
+	"github.com/yuyamada/cctail/session"
 )
 
 func TestAnsiStrip(t *testing.T) {
@@ -251,6 +253,67 @@ func TestPrevMatchDecrements(t *testing.T) {
 	m.prevMatch()
 	if m.searchIdx != 1 {
 		t.Errorf("prevMatch should decrement to 1, got %d", m.searchIdx)
+	}
+}
+
+func TestComputeSearchMatches_CollapsedToolCall(t *testing.T) {
+	// A collapsed ToolCall whose result content contains the query should
+	// appear in searchMatches even though it's not in the visible content.
+	m := NewModel(Config{Width: 80, Height: 24})
+	tc := session.ToolCall{
+		ID:    "tool1",
+		Name:  "Bash",
+		Input: []byte(`{"command":"echo hello"}`),
+		Result: &session.ToolResult{
+			Content: "hidden result text",
+			IsError: false,
+		},
+	}
+	msg := session.Message{
+		UUID:   "m1",
+		Role:   session.RoleAssistant,
+		Blocks: []session.Block{tc},
+	}
+	m.AddMessage(msg)
+	// Block is collapsed by default (not in expandedTools).
+
+	m.searchQuery = "hidden result"
+	m.computeSearchMatches()
+
+	if len(m.searchMatches) == 0 {
+		t.Fatal("collapsed ToolCall content should be searchable, got no matches")
+	}
+}
+
+func TestExpandMatchIfCollapsed_AutoExpands(t *testing.T) {
+	// expandMatchIfCollapsed should expand a collapsed block when navigated to.
+	m := NewModel(Config{Width: 80, Height: 24})
+	tc := session.ToolCall{
+		ID:    "tool2",
+		Name:  "Read",
+		Input: []byte(`{"file_path":"secret.go"}`),
+		Result: &session.ToolResult{
+			Content: "package secret",
+			IsError: false,
+		},
+	}
+	msg := session.Message{
+		UUID:   "m2",
+		Role:   session.RoleAssistant,
+		Blocks: []session.Block{tc},
+	}
+	m.AddMessage(msg)
+
+	m.searchQuery = "package secret"
+	m.computeSearchMatches()
+	if len(m.searchMatches) == 0 {
+		t.Fatal("expected match in collapsed tool call, got none")
+	}
+
+	m.expandMatchIfCollapsed()
+
+	if !m.expandedTools["tool2"] {
+		t.Error("expandMatchIfCollapsed should have expanded the matched block")
 	}
 }
 
