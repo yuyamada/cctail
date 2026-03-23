@@ -149,7 +149,7 @@ func (m *Model) AddMessage(msg session.Message) {
 		return // no renderable blocks (e.g. thinking-only); skip separator too
 	}
 	if m.content != "" {
-		m.content += "\n"
+		m.content += strings.Repeat(" ", m.width) + "\n"
 		m.lineMap = append(m.lineMap, "")
 	}
 	m.content += c
@@ -620,7 +620,9 @@ func (m *Model) refreshViewport() {
 			continue // skip messages with no renderable blocks (e.g. thinking-only)
 		}
 		if !first {
-			sb.WriteString("\n")
+			// Use a full-width blank line so Bubble Tea's in-place renderer
+			// overwrites any stale content from a previous frame when scrolling.
+			sb.WriteString(strings.Repeat(" ", m.width) + "\n")
 			lineMap = append(lineMap, "")
 		}
 		first = false
