@@ -13,8 +13,6 @@ import (
 )
 
 var (
-	styleCodeBlock   = lipgloss.NewStyle().Foreground(lipgloss.Color("153")).Background(lipgloss.Color("234")).PaddingLeft(1).PaddingRight(1)
-	styleCodeBorder  = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
 	styleInlineCode  = lipgloss.NewStyle().Foreground(lipgloss.Color("153"))
 	styleHeader1     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("255"))
 	styleHeader2     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("252"))

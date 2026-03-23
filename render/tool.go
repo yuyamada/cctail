@@ -18,8 +18,6 @@ var (
 	styleBulletSkill   = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
 	styleToolName      = lipgloss.NewStyle().Bold(true)
 	styleDim           = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
-	styleAdd           = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
-	styleDel           = lipgloss.NewStyle().Foreground(lipgloss.Color("174"))
 	styleAddPrefix     = lipgloss.NewStyle().Foreground(lipgloss.Color("114")).Background(bgAdd)
 	styleDelPrefix     = lipgloss.NewStyle().Foreground(lipgloss.Color("174")).Background(bgDel)
 )

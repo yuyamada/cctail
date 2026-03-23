@@ -296,7 +296,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitForSplitLine(m.splitWatcher.Lines(), m.splitWatcher.Status(), m.splitParser)
 
 	case tea.MouseMsg:
-		if msg.Type == tea.MouseLeft {
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
 			absLine := m.viewport.YOffset + msg.Y
 			if absLine >= 0 && absLine < len(m.lineMap) {
 				m.toggleExpand(m.lineMap[absLine])
@@ -896,7 +896,7 @@ func padLines(rendered string, width int) string {
 	for i, line := range lines {
 		line = " " + line // leading space matching ▌ column
 		if w := lipgloss.Width(line); w < width {
-			line = line + strings.Repeat(" ", width-w)
+			line += strings.Repeat(" ", width-w)
 		}
 		lines[i] = line
 	}
@@ -915,7 +915,7 @@ func (m *Model) applyFocusBorder(rendered string, markerStyle lipgloss.Style) st
 	for i, line := range lines {
 		if contentWidth > 0 {
 			if w := lipgloss.Width(line); w < contentWidth {
-				line = line + strings.Repeat(" ", contentWidth-w)
+				line += strings.Repeat(" ", contentWidth-w)
 			}
 		}
 		lines[i] = marker + line

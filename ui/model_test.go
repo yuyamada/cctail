@@ -102,7 +102,7 @@ func TestMouseClickExpandsTool(t *testing.T) {
 	view1 := m.View()
 
 	// Click at Y=0 (tool is on the first viewport row; no header row)
-	updated, _ := m.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 0})
+	updated, _ := m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonLeft, X: 0, Y: 0})
 	m2 := updated.(ui.Model)
 	view2 := m2.View()
 
@@ -134,7 +134,7 @@ func TestMouseClickCollapses(t *testing.T) {
 	m.AddMessage(msg)
 
 	// Click once to expand
-	updated, _ := m.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 0})
+	updated, _ := m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonLeft, X: 0, Y: 0})
 	m2 := updated.(ui.Model)
 	view2 := m2.View()
 
@@ -143,7 +143,7 @@ func TestMouseClickCollapses(t *testing.T) {
 	}
 
 	// Click again to collapse
-	updated, _ = m2.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 0})
+	updated, _ = m2.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonLeft, X: 0, Y: 0})
 	m3 := updated.(ui.Model)
 	view3 := m3.View()
 
@@ -290,7 +290,7 @@ func TestCollapseAllKey(t *testing.T) {
 	m.AddMessage(msg)
 
 	// Expand via mouse click; expanded shows all 5 lines.
-	updated, _ := m.Update(tea.MouseMsg{Type: tea.MouseLeft, X: 0, Y: 0})
+	updated, _ := m.Update(tea.MouseMsg{Action: tea.MouseActionPress, Button: tea.MouseButtonLeft, X: 0, Y: 0})
 	m2 := updated.(ui.Model)
 	if !strings.Contains(m2.View(), "line4") || !strings.Contains(m2.View(), "line5") {
 		t.Fatal("setup: expected expanded block showing all lines")
