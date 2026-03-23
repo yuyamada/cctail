@@ -26,7 +26,7 @@ func main() {
 	}
 	showPicker := false
 	for {
-		done, err := run(explicitPath, showPicker)
+		done, nextPath, err := run(explicitPath, showPicker)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "cctail:", err)
 			os.Exit(1)
@@ -34,9 +34,15 @@ func main() {
 		if done {
 			break
 		}
-		// done=false means 's' was pressed; show picker next time
-		explicitPath = ""
-		showPicker = true
+		if nextPath != "" {
+			// [ or ] bracket navigation: load specific session
+			explicitPath = nextPath
+			showPicker = false
+		} else {
+			// 's' was pressed: show picker
+			explicitPath = ""
+			showPicker = true
+		}
 	}
 }
 
@@ -59,54 +65,72 @@ func dump(sessionPath string) error {
 	return nil
 }
 
-func run(sessionPath string, showPicker bool) (done bool, err error) {
+func run(sessionPath string, showPicker bool) (done bool, nextPath string, err error) {
 	var info session.SessionInfo
+	var allSessions []session.SessionInfo
+	sessionIdx := 0
 
 	if sessionPath == "" {
 		cwd, err := os.Getwd()
 		if err != nil {
-			return true, fmt.Errorf("getwd: %w", err)
+			return true, "", fmt.Errorf("getwd: %w", err)
 		}
-		sessions, err := session.Discover(cwd)
+		allSessions, err = session.Discover(cwd)
 		if err != nil {
-			return true, fmt.Errorf("discover sessions: %w", err)
+			return true, "", fmt.Errorf("discover sessions: %w", err)
 		}
-		if len(sessions) == 0 {
-			return true, fmt.Errorf("no Claude Code sessions found for %s", cwd)
+		if len(allSessions) == 0 {
+			return true, "", fmt.Errorf("no Claude Code sessions found for %s", cwd)
 		}
-		if showPicker && len(sessions) > 1 {
-			chosen, err := ui.RunPicker(sessions)
+		if showPicker && len(allSessions) > 1 {
+			chosen, err := ui.RunPicker(allSessions)
 			if err != nil {
-				return true, fmt.Errorf("picker: %w", err)
+				return true, "", fmt.Errorf("picker: %w", err)
 			}
 			if chosen == nil {
-				return true, nil // user quit picker without selecting
+				return true, "", nil // user quit picker without selecting
 			}
 			info = *chosen
 		} else {
-			info = sessions[0] // auto-select most recent session
+			info = allSessions[0] // auto-select most recent session
 		}
 		sessionPath = info.Path
+		for i, s := range allSessions {
+			if s.Path == sessionPath {
+				sessionIdx = i
+				break
+			}
+		}
 	} else {
 		info = session.SessionInfo{Path: sessionPath, ShortID: sessionPath}
+		// When navigating via [ / ], discover sessions to keep AllSessions populated.
+		if cwd, err2 := os.Getwd(); err2 == nil {
+			allSessions, _ = session.Discover(cwd)
+			for i, s := range allSessions {
+				if s.Path == sessionPath {
+					sessionIdx = i
+					break
+				}
+			}
+		}
 	}
 
 	// Parse existing content.
 	f, err := os.Open(sessionPath)
 	if err != nil {
-		return true, fmt.Errorf("open %s: %w", sessionPath, err)
+		return true, "", fmt.Errorf("open %s: %w", sessionPath, err)
 	}
 	messages, parser, err := session.ParseAll(f)
 	f.Close()
 	if err != nil {
-		return true, fmt.Errorf("parse: %w", err)
+		return true, "", fmt.Errorf("parse: %w", err)
 	}
 	info.MessageCount = len(messages)
 
 	// Start file watcher.
 	watcher, err := session.NewWatcher(sessionPath)
 	if err != nil {
-		return true, fmt.Errorf("watch %s: %w", sessionPath, err)
+		return true, "", fmt.Errorf("watch %s: %w", sessionPath, err)
 	}
 	defer watcher.Close()
 
@@ -115,6 +139,8 @@ func run(sessionPath string, showPicker bool) (done bool, err error) {
 		Width:       80,
 		Height:      24,
 		SessionInfo: info,
+		AllSessions: allSessions,
+		SessionIdx:  sessionIdx,
 	})
 	m.LoadMessages(messages)
 
@@ -159,12 +185,17 @@ func run(sessionPath string, showPicker bool) (done bool, err error) {
 
 	final, err := p.Run()
 	if err != nil {
-		return true, err
+		return true, "", err
 	}
 
-	// Determine whether to re-show the picker based on what caused the quit.
-	if fm, ok := final.(ui.Model); ok && fm.SwitchSession() {
-		return false, nil // 's' was pressed — re-show picker
+	// Determine the next action based on what caused the quit.
+	if fm, ok := final.(ui.Model); ok {
+		if np := fm.NextSessionPath(); np != "" {
+			return false, np, nil // [ or ] bracket navigation
+		}
+		if fm.SwitchSession() {
+			return false, "", nil // 's' was pressed — re-show picker
+		}
 	}
-	return true, nil // 'q' or ctrl+c — done
+	return true, "", nil // 'q' or ctrl+c — done
 }

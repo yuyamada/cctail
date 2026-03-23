@@ -14,8 +14,9 @@ import (
 	"github.com/yuyamada/cctail/session"
 )
 
-// clearCopiedMsg is sent after a delay to reset the "copied!" status label.
-type clearCopiedMsg struct{}
+// clearStatusMsg is sent after a delay to reset a temporary status label.
+// It only clears the label if it still matches the original value.
+type clearCopiedMsg struct{ label string }
 
 
 // NewLineMsg carries a newly parsed message from the watcher.
@@ -45,6 +46,8 @@ type Config struct {
 	Width       int
 	Height      int
 	SessionInfo session.SessionInfo
+	AllSessions []session.SessionInfo // full discovered session list for bracket navigation
+	SessionIdx  int                   // index of SessionInfo within AllSessions
 }
 
 // Model is the Bubble Tea model for the main viewport.
@@ -63,7 +66,8 @@ type Model struct {
 	keys          KeyMap
 	width         int
 	height        int
-	switchSession bool
+	switchSession   bool
+	nextSessionPath string // non-empty when [ or ] was pressed; path to load next
 	cursorLine int // absolute line index into lineMap / content lines
 	cursorCol  int // visual column index within the cursor line
 
@@ -124,6 +128,10 @@ func (m Model) FocusedID() string { return m.focusedID }
 
 // SwitchSession reports whether the model quit via the 's' key (session switch).
 func (m Model) SwitchSession() bool { return m.switchSession }
+
+// NextSessionPath returns the session path to load when [ or ] was pressed,
+// or "" if no bracket navigation occurred.
+func (m Model) NextSessionPath() string { return m.nextSessionPath }
 
 // LoadMessages bulk-loads messages with a single viewport refresh (O(N))
 // and scrolls to the bottom so the most recent content is visible on startup.
@@ -190,7 +198,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.statusLabel = msg.Label
 
 	case clearCopiedMsg:
-		if m.statusLabel == "copied!" {
+		if m.statusLabel == msg.label {
 			m.statusLabel = ""
 		}
 
@@ -415,11 +423,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if err := copyToClipboard(text); err == nil {
 					m.statusLabel = "copied!"
 					return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg {
-						return clearCopiedMsg{}
+						return clearCopiedMsg{label: "copied!"}
 					})
 				}
 			}
 			return m, nil
+		case msg.String() == "[":
+			all := m.cfg.AllSessions
+			idx := m.cfg.SessionIdx
+			if len(all) > 0 && idx > 0 {
+				m.nextSessionPath = all[idx-1].Path
+				return m, tea.Quit
+			}
+			m.statusLabel = "no older session"
+			return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearCopiedMsg{label: "no older session"} })
+		case msg.String() == "]":
+			all := m.cfg.AllSessions
+			idx := m.cfg.SessionIdx
+			if len(all) > 0 && idx < len(all)-1 {
+				m.nextSessionPath = all[idx+1].Path
+				return m, tea.Quit
+			}
+			m.statusLabel = "no newer session"
+			return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearCopiedMsg{label: "no newer session"} })
 		case msg.String() == "s":
 			m.switchSession = true
 			return m, tea.Quit
@@ -465,6 +491,9 @@ func (m Model) renderFooter() string {
 	}
 	sid := m.cfg.SessionInfo.ShortID
 	parts := fmt.Sprintf("  [%s]  [L:%d C:%d]", sid, m.cursorLine, m.cursorCol)
+	if n := len(m.cfg.AllSessions); n > 1 {
+		parts += fmt.Sprintf("  [%d/%d]", m.cfg.SessionIdx+1, n)
+	}
 	if m.followMode {
 		parts += "  [FOLLOW]"
 	}
