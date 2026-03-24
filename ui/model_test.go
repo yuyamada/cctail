@@ -333,12 +333,16 @@ func TestScrollSnapsFocusToViewport(t *testing.T) {
 	}
 }
 
-func TestCursorFooterShowsPosition(t *testing.T) {
+func TestCursorFooterShowsMode(t *testing.T) {
 	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
 	m.AddMessage(makeMsg(session.RoleAssistant, "hello"))
-	// Cursor is always active; footer should always show L: and C: position.
-	if !strings.Contains(m.View(), "L:") || !strings.Contains(m.View(), "C:") {
-		t.Error("footer should always show cursor position L: and C:")
+	// In block mode (default), footer should show BLOCK indicator.
+	if !strings.Contains(m.View(), "BLOCK") {
+		t.Error("footer should show BLOCK mode indicator by default")
+	}
+	// L: and C: should NOT be shown in block mode.
+	if strings.Contains(m.View(), "L:") {
+		t.Error("footer should not show cursor position in block mode")
 	}
 }
 
@@ -355,6 +359,76 @@ func TestCursorMovesBlockFocus(t *testing.T) {
 
 	if m3.FocusedID() != "t1" {
 		t.Errorf("cursor on t1 line should set focusedID=t1, got %q", m3.FocusedID())
+	}
+}
+
+func TestTextModeToggle(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeToolMsg("t1", "Read"))
+	m.AddMessage(makeToolMsg("t2", "Bash"))
+
+	// Initially in block mode.
+	if m.TextMode() {
+		t.Fatal("should start in block mode")
+	}
+
+	// Move to first block.
+	m = sendKey(m, "j")
+	if m.FocusedID() != "t1" {
+		t.Fatalf("expected focus on t1, got %q", m.FocusedID())
+	}
+
+	// Press o to enter text mode (expands block).
+	m = sendKey(m, "o")
+	if !m.TextMode() {
+		t.Error("o should enter text mode")
+	}
+	view := m.View()
+	if !strings.Contains(view, "TEXT") {
+		t.Error("footer should show TEXT in text mode")
+	}
+
+	// Press o again to collapse and return to block mode.
+	m = sendKey(m, "o")
+	if m.TextMode() {
+		t.Error("second o should return to block mode")
+	}
+	view = m.View()
+	if !strings.Contains(view, "BLOCK") {
+		t.Error("footer should show BLOCK after exiting text mode")
+	}
+}
+
+func TestTextModeEscapeExitsWithoutCollapse(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeToolMsg("t1", "Read"))
+
+	// Focus and enter text mode.
+	m = sendKey(m, "j")
+	m = sendKey(m, "o")
+	if !m.TextMode() {
+		t.Fatal("should be in text mode after o")
+	}
+
+	// Escape should exit text mode but keep focus.
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEscape})
+	m = updated.(ui.Model)
+	if m.TextMode() {
+		t.Error("Escape should exit text mode")
+	}
+	if m.FocusedID() != "t1" {
+		t.Errorf("focus should remain on t1 after Escape, got %q", m.FocusedID())
+	}
+}
+
+func TestBlockModeNoTextCursor(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeMsg(session.RoleAssistant, "hello world"))
+
+	// In block mode, the reverse-video cursor marker should not appear.
+	view := m.View()
+	if strings.Contains(view, "\x1b[7m") {
+		t.Error("block mode should not render text cursor (reverse video)")
 	}
 }
 
@@ -428,8 +502,8 @@ func TestSearchEscapeRestoresFooter(t *testing.T) {
 	if strings.Contains(view, "n:next") || strings.Contains(view, "Enter:search") {
 		t.Errorf("escape should clear search state and restore normal footer, got:\n%s", view)
 	}
-	if !strings.Contains(view, "L:") {
-		t.Errorf("normal footer should contain cursor position L:, got:\n%s", view)
+	if !strings.Contains(view, "BLOCK") {
+		t.Errorf("normal footer should contain BLOCK mode indicator, got:\n%s", view)
 	}
 }
 
