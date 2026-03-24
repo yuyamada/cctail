@@ -30,6 +30,16 @@ type clearCopiedMsg struct{ label string }
 // the input buffer from continuing to scroll after the key is released.
 const keyRepeatThreshold = 16 * time.Millisecond
 
+// VisualMode tracks which kind of visual selection is active.
+type VisualMode int
+
+const (
+	VisualNone  VisualMode = iota // no visual mode
+	VisualChar                    // character-wise (v)
+	VisualLine                    // linewise (V)
+	VisualBlock                   // rectangular/block (ctrl-v)
+)
+
 
 // NewLineMsg carries a newly parsed message from the watcher.
 type NewLineMsg struct {
@@ -115,6 +125,11 @@ type Model struct {
 	// we can discard events that arrive faster than keyRepeatThreshold.
 	lastArrowTime time.Time
 	lastArrowDir  string // "up" or "down"
+
+	// Visual selection mode (vim-style v / V / ctrl-v).
+	visualMode      VisualMode
+	visualStartLine int // line where selection began (inclusive)
+	visualEndLine   int // line where selection currently ends (inclusive)
 }
 
 // toolCacheKey returns a cache key for a tool call render, encoding all inputs
@@ -465,10 +480,36 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.Type == tea.KeyEscape && m.statsMode:
 			m.statsMode = false
 			return m, nil
+		case msg.Type == tea.KeyEscape && m.visualMode != VisualNone:
+			// Exit visual mode.
+			m.visualMode = VisualNone
+			m.setViewportContent()
+			return m, nil
 		case msg.Type == tea.KeyEscape && m.searchQuery != "":
 			m.searchQuery = ""
 			m.searchMatches = nil
 			m.searchIdx = -1
+			m.setViewportContent()
+			return m, nil
+		case msg.String() == "v" && m.visualMode == VisualNone:
+			// Enter character-wise visual mode.
+			m.visualMode = VisualChar
+			m.visualStartLine = m.cursorLine
+			m.visualEndLine = m.cursorLine
+			m.setViewportContent()
+			return m, nil
+		case msg.String() == "V" && m.visualMode == VisualNone:
+			// Enter linewise visual mode.
+			m.visualMode = VisualLine
+			m.visualStartLine = m.cursorLine
+			m.visualEndLine = m.cursorLine
+			m.setViewportContent()
+			return m, nil
+		case msg.Type == tea.KeyCtrlV && m.visualMode == VisualNone:
+			// Enter block/rectangular visual mode.
+			m.visualMode = VisualBlock
+			m.visualStartLine = m.cursorLine
+			m.visualEndLine = m.cursorLine
 			m.setViewportContent()
 			return m, nil
 		case msg.String() == "i":
@@ -499,6 +540,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cursorLine = next
 				m.cursorCol = 1
 				m.focusedID = m.lineMap[next]
+				// Extend visual selection if active.
+				if m.visualMode != VisualNone {
+					m.visualEndLine = m.cursorLine
+				}
 				// Keep viewport and cursor in sync: scroll viewport so cursor is visible.
 				if m.cursorLine >= m.viewport.YOffset+m.viewport.Height {
 					m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
@@ -530,6 +575,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cursorLine = prev
 				m.cursorCol = 1
 				m.focusedID = m.lineMap[prev]
+				// Extend visual selection if active.
+				if m.visualMode != VisualNone {
+					m.visualEndLine = m.cursorLine
+				}
 				// Keep viewport and cursor in sync: scroll viewport so cursor is visible.
 				if m.cursorLine < m.viewport.YOffset {
 					m.viewport.SetYOffset(m.cursorLine)
@@ -652,7 +701,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.refreshViewport()
 			return m, nil
 		case msg.String() == "y":
-			if text := m.focusedBlockText(); text != "" {
+			var text string
+			if m.visualMode != VisualNone {
+				// Copy the visually selected range of lines.
+				text = m.visualSelectionText()
+				m.visualMode = VisualNone
+				m.setViewportContent()
+			} else {
+				text = m.focusedBlockText()
+			}
+			if text != "" {
 				if err := copyToClipboard(text); err == nil {
 					m.statusLabel = "copied!"
 					return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg {
@@ -705,6 +763,23 @@ func (m Model) renderFooterPadded(isActive bool, width int) string {
 		style = lipgloss.NewStyle().Foreground(lipgloss.Color("7"))
 	} else {
 		style = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	}
+	if m.visualMode != VisualNone {
+		var modeLabel string
+		switch m.visualMode {
+		case VisualChar:
+			modeLabel = "VISUAL"
+		case VisualLine:
+			modeLabel = "VISUAL LINE"
+		case VisualBlock:
+			modeLabel = "VISUAL BLOCK"
+		}
+		selStart, selEnd := m.visualStartLine, m.visualEndLine
+		if selStart > selEnd {
+			selStart, selEnd = selEnd, selStart
+		}
+		lineCount := selEnd - selStart + 1
+		return style.Width(width).Render(fmt.Sprintf("  [%s]  %d lines selected  y:copy  Esc:cancel", modeLabel, lineCount))
 	}
 	if m.searchMode {
 		return style.Width(width).Render(fmt.Sprintf("  /%s  Enter:search  Esc:clear", m.searchQuery))
@@ -1033,10 +1108,25 @@ func (m *Model) applyFocusBorder(rendered string, markerStyle lipgloss.Style) st
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// setViewportContent sets the viewport content from m.content with search highlights
-// and cursor highlight applied.
+// visualHighlight is the style used to highlight visually selected lines.
+var visualHighlight = lipgloss.NewStyle().Background(lipgloss.Color("237"))
+
+// setViewportContent sets the viewport content from m.content with search highlights,
+// visual selection highlights, and cursor highlight applied.
 func (m *Model) setViewportContent() {
 	lines := strings.Split(m.content, "\n")
+
+	// Apply visual selection highlight.
+	if m.visualMode != VisualNone {
+		selStart, selEnd := m.visualStartLine, m.visualEndLine
+		if selStart > selEnd {
+			selStart, selEnd = selEnd, selStart
+		}
+		for i := selStart; i <= selEnd && i < len(lines); i++ {
+			lines[i] = visualHighlight.Render(ansiStrip(lines[i]))
+		}
+	}
+
 	// Apply search highlights before cursor highlight.
 	if m.searchQuery != "" {
 		for i, line := range lines {
@@ -1231,6 +1321,25 @@ func (m *Model) toggleExpand(id string) {
 		}
 		m.viewport.SetYOffset(restoreOffset)
 	}
+}
+
+// visualSelectionText returns the ANSI-stripped text of the visually selected lines.
+// The selection spans from min(visualStartLine, visualEndLine) to max(...) inclusive.
+func (m *Model) visualSelectionText() string {
+	if m.visualMode == VisualNone {
+		return ""
+	}
+	start, end := m.visualStartLine, m.visualEndLine
+	if start > end {
+		start, end = end, start
+	}
+	// Extract the raw content lines from m.content.
+	allLines := strings.Split(m.content, "\n")
+	var selected []string
+	for i := start; i <= end && i < len(allLines); i++ {
+		selected = append(selected, ansiStrip(allLines[i]))
+	}
+	return strings.Join(selected, "\n")
 }
 
 // focusedBlockText returns the raw (ANSI-stripped) text content of the focused block,
