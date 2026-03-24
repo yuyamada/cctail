@@ -92,6 +92,7 @@ type Model struct {
 	nextSessionPath string // non-empty when [ or ] was pressed; path to load next
 	cursorLine int // absolute line index into lineMap / content lines
 	cursorCol  int // visual column index within the cursor line
+	textMode   bool // true = text cursor visible inside expanded block; false = block navigation
 
 	// Search state
 	searchMode    bool   // true while user is typing the / query
@@ -174,6 +175,9 @@ func (m Model) FollowMode() bool { return m.followMode }
 
 // FocusedID returns the ID of the currently keyboard-focused block, or "" if none.
 func (m Model) FocusedID() string { return m.focusedID }
+
+// TextMode reports whether the model is in text-cursor mode (true) or block-navigation mode (false).
+func (m Model) TextMode() bool { return m.textMode }
 
 // SwitchSession reports whether the model quit via the 's' key (session switch).
 func (m Model) SwitchSession() bool { return m.switchSession }
@@ -521,7 +525,53 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.String() == "N":
 			m.prevMatch() // no-op when searchMatches is empty
 			return m, nil
+		case msg.Type == tea.KeyEscape && m.textMode:
+			// Exit text mode without collapsing the block.
+			m.textMode = false
+			m.moveCursorToBlock(m.focusedID)
+			m.setViewportContent()
+			return m, nil
+		case m.textMode && (msg.String() == "j" || msg.Type == tea.KeyDown):
+			// Text mode: move cursor down within the current block.
+			lo, hi := m.blockLineRange(m.focusedID)
+			next := m.cursorLine + 1
+			if next <= hi {
+				m.cursorLine = next
+				// Scroll viewport down if cursor went off-screen
+				if m.cursorLine >= m.viewport.YOffset+m.viewport.Height {
+					m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
+				}
+				m.setViewportContent()
+			}
+			_ = lo // lo used implicitly via blockLineRange
+			return m, nil
+		case m.textMode && (msg.String() == "k" || msg.Type == tea.KeyUp):
+			// Text mode: move cursor up within the current block.
+			lo, _ := m.blockLineRange(m.focusedID)
+			prev := m.cursorLine - 1
+			if prev >= lo {
+				m.cursorLine = prev
+				// Scroll viewport up if cursor went off-screen
+				if m.cursorLine < m.viewport.YOffset {
+					m.viewport.SetYOffset(m.cursorLine)
+				}
+				m.setViewportContent()
+			}
+			// Lazy loading: load more history when reaching the top.
+			m.maybeLoadMore()
+			return m, nil
+		case m.textMode && (msg.String() == "l" || msg.Type == tea.KeyRight):
+			m.cursorCol++
+			m.setViewportContent()
+			return m, nil
+		case m.textMode && (msg.String() == "h" || msg.Type == tea.KeyLeft):
+			if m.cursorCol > 1 {
+				m.cursorCol--
+			}
+			m.setViewportContent()
+			return m, nil
 		case msg.String() == "j" || msg.Type == tea.KeyDown:
+			// Block mode: move to next block.
 			// Drain key-repeat buffer: discard events that arrive faster than
 			// keyRepeatThreshold in the same direction (caused by held-key buffering).
 			now := time.Now()
@@ -531,31 +581,31 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastArrowDir = "down"
 			m.lastArrowTime = now
 
-			// Skip blank separator lines (lineMap entry == "") between messages.
-			next := m.cursorLine + 1
-			for next < len(m.lineMap) && m.lineMap[next] == "" {
-				next++
-			}
-			if next < len(m.lineMap) {
-				m.cursorLine = next
-				m.cursorCol = 1
-				m.focusedID = m.lineMap[next]
+			ids := m.blockOrder()
+			if len(ids) > 0 {
+				m.followMode = false
+				idx := focusedIndex(ids, m.focusedID)
+				next := idx + 1
+				if idx == -1 {
+					next = 0
+				} else if next >= len(ids) {
+					// At last block — enable follow mode.
+					m.followMode = true
+					m.viewport.GotoBottom()
+					return m, nil
+				}
+				m.focusedID = ids[next]
+				m.moveCursorToBlock(m.focusedID)
 				// Extend visual selection if active.
 				if m.visualMode != VisualNone {
 					m.visualEndLine = m.cursorLine
 				}
-				// Keep viewport and cursor in sync: scroll viewport so cursor is visible.
-				if m.cursorLine >= m.viewport.YOffset+m.viewport.Height {
-					m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
-				}
 				m.refreshViewport()
-			} else {
-				// Already at last line — enable follow mode.
-				m.followMode = true
-				m.viewport.GotoBottom()
+				m.scrollToBlock(m.focusedID)
 			}
 			return m, nil
 		case msg.String() == "k" || msg.Type == tea.KeyUp:
+			// Block mode: move to previous block.
 			// Drain key-repeat buffer: discard events that arrive faster than
 			// keyRepeatThreshold in the same direction.
 			now := time.Now()
@@ -566,37 +616,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastArrowTime = now
 
 			m.followMode = false
-			// Skip blank separator lines (lineMap entry == "") between messages.
-			prev := m.cursorLine - 1
-			for prev >= 0 && m.lineMap[prev] == "" {
-				prev--
-			}
-			if prev >= 0 {
-				m.cursorLine = prev
-				m.cursorCol = 1
-				m.focusedID = m.lineMap[prev]
+			ids := m.blockOrder()
+			if len(ids) > 0 {
+				idx := focusedIndex(ids, m.focusedID)
+				var next int
+				switch idx {
+				case -1:
+					next = len(ids) - 1
+				case 0:
+					next = 0
+				default:
+					next = idx - 1
+				}
+				m.focusedID = ids[next]
+				m.moveCursorToBlock(m.focusedID)
 				// Extend visual selection if active.
 				if m.visualMode != VisualNone {
 					m.visualEndLine = m.cursorLine
 				}
-				// Keep viewport and cursor in sync: scroll viewport so cursor is visible.
-				if m.cursorLine < m.viewport.YOffset {
-					m.viewport.SetYOffset(m.cursorLine)
-				}
 				m.refreshViewport()
+				m.scrollToBlock(m.focusedID)
 			}
 			// Lazy loading: load more history when reaching the top.
 			m.maybeLoadMore()
-			return m, nil
-		case msg.String() == "l":
-			m.cursorCol++
-			m.setViewportContent()
-			return m, nil
-		case msg.String() == "h":
-			if m.cursorCol > 1 {
-				m.cursorCol--
-			}
-			m.setViewportContent()
 			return m, nil
 		case key.Matches(msg, m.keys.FocusNext):
 			ids := m.blockOrder()
@@ -636,7 +678,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case key.Matches(msg, m.keys.Expand):
-			m.toggleExpand(m.focusedID)
+			if m.textMode {
+				// In text mode: collapse the block and return to block mode.
+				m.textMode = false
+				m.toggleExpand(m.focusedID)
+			} else if m.focusedID != "" {
+				// In block mode: expand the block and enter text mode.
+				if !m.expandedTools[m.focusedID] {
+					m.toggleExpand(m.focusedID)
+				}
+				m.textMode = true
+				m.moveCursorToBlock(m.focusedID)
+				m.setViewportContent()
+			}
 			return m, nil
 		case key.Matches(msg, m.keys.ExpandFull):
 			if m.focusedID != "" && m.expandedTools[m.focusedID] {
@@ -653,9 +707,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.expandedTools = make(map[string]bool)
 			m.fullExpandTools = make(map[string]bool)
 			m.focusedID = ""
+			m.textMode = false
 			m.refreshViewport()
 			return m, nil
 		case msg.String() == "g":
+			m.textMode = false
 			m.cursorLine = 0
 			m.cursorCol = 1
 			m.followMode = false
@@ -666,6 +722,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.refreshViewport()
 			return m, nil
 		case msg.String() == "G":
+			m.textMode = false
 			m.viewport.GotoBottom()
 			// Place cursor at the last non-empty line of content.
 			last := len(m.lineMap) - 1
@@ -794,7 +851,16 @@ func (m Model) renderFooterPadded(isActive bool, width int) string {
 		return style.Width(width).Render(fmt.Sprintf("  /%s%s  n:next  N:prev  Esc:clear", m.searchQuery, matchInfo))
 	}
 	sid := m.cfg.SessionInfo.ShortID
-	parts := fmt.Sprintf("  [%s]  [L:%d C:%d]", sid, m.cursorLine, m.cursorCol)
+	var modeLabel string
+	if m.textMode {
+		modeLabel = "TEXT"
+	} else {
+		modeLabel = "BLOCK"
+	}
+	parts := fmt.Sprintf("  [%s]  [%s]", sid, modeLabel)
+	if m.textMode {
+		parts += fmt.Sprintf("  [L:%d C:%d]", m.cursorLine, m.cursorCol)
+	}
 	if n := len(m.cfg.AllSessions); n > 1 {
 		parts += fmt.Sprintf("  [%d/%d]", m.cfg.SessionIdx+1, n)
 	}
@@ -1136,7 +1202,8 @@ func (m *Model) setViewportContent() {
 			lines[i] = highlightSearchInLine(line, m.searchQuery, isCurrent)
 		}
 	}
-	if m.cursorLine >= 0 && m.cursorLine < len(lines) {
+	// Only show text cursor in text mode; block mode highlights the entire block via focus border.
+	if m.textMode && m.cursorLine >= 0 && m.cursorLine < len(lines) {
 		lines[m.cursorLine] = insertCursorAt(lines[m.cursorLine], m.cursorCol)
 	}
 	m.viewport.SetContent(strings.Join(lines, "\n"))
@@ -1269,6 +1336,25 @@ func (m *Model) moveCursorToBlock(id string) {
 			return
 		}
 	}
+}
+
+// blockLineRange returns the first and last line indices in lineMap belonging to
+// the given block ID. Returns (0, -1) if the block is not found.
+func (m *Model) blockLineRange(id string) (lo, hi int) {
+	lo = -1
+	hi = -1
+	for i, v := range m.lineMap {
+		if v == id {
+			if lo == -1 {
+				lo = i
+			}
+			hi = i
+		}
+	}
+	if lo == -1 {
+		return 0, -1
+	}
+	return lo, hi
 }
 
 func (m *Model) toggleExpand(id string) {
