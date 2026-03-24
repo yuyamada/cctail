@@ -175,10 +175,21 @@ func renderTable(lines []string, maxWidth int) string {
 
 	// Cap column widths so the total table fits within maxWidth.
 	// Total width = (numCols+1) border chars + numCols*2 spaces + sum(colWidths).
-	if maxWidth > 0 {
+	// Strategy: use natural (content) widths if they fit within maxWidth.
+	// Only distribute cuts across columns when the natural total would overflow.
+	if maxWidth > 0 && numCols > 0 {
 		overhead := numCols*3 + 1
 		budget := maxWidth - overhead
-		if budget > 0 && numCols > 0 {
+
+		// Compute natural total width.
+		naturalTotal := 0
+		for _, w := range colWidths {
+			naturalTotal += w
+		}
+
+		if budget > 0 && naturalTotal > budget {
+			// Natural widths overflow — distribute the budget proportionally,
+			// giving each column at least 3 chars.
 			maxColWidth := budget / numCols
 			if maxColWidth < 3 {
 				maxColWidth = 3
@@ -189,6 +200,7 @@ func renderTable(lines []string, maxWidth int) string {
 				}
 			}
 		}
+		// If naturalTotal <= budget, keep natural widths (no capping needed).
 	}
 
 	border := styleTableBorder.Render("│")
