@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 #
-# AI Code Review using Gemini API (Google AI Studio free tier).
+# AI Code Review using Gemini API with Claude fallback.
 # Called by .github/workflows/review.yml
 #
 # Required env vars:
-#   GEMINI_API_KEY  — Google AI Studio API key
-#   PR_NUMBER       — Pull request number
-#   GH_TOKEN        — GitHub token with pull-requests:write scope
+#   GEMINI_API_KEY    — Google AI Studio API key
+#   ANTHROPIC_API_KEY — Anthropic API key (used as fallback when Gemini is rate-limited)
+#   PR_NUMBER         — Pull request number
+#   GH_TOKEN          — GitHub token with pull-requests:write scope
 #
 set -euo pipefail
 
@@ -90,15 +91,50 @@ for model in $GEMINI_MODELS; do
 done
 
 if [ "$http_code" != "200" ]; then
-  echo "::error::All Gemini models exhausted. Last HTTP status: ${http_code}"
-  echo "$response_body" | jq . 2>/dev/null || echo "$response_body"
-  exit 1
+  echo "::warning::All Gemini models exhausted. Last HTTP status: ${http_code}"
+  echo "Falling back to Claude API..."
+
+  if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+    echo "::error::ANTHROPIC_API_KEY is not set. Cannot fall back to Claude."
+    exit 1
+  fi
+
+  claude_request_file="${TMPDIR:-/tmp}/ai-review-claude-request.json"
+  jq -n \
+    --arg system "$review_prompt" \
+    --arg user "$user_prompt" \
+    '{
+      model: "claude-sonnet-4-6",
+      max_tokens: 4096,
+      system: $system,
+      messages: [{ role: "user", content: $user }]
+    }' > "$claude_request_file"
+
+  echo "Calling Claude API (claude-sonnet-4-6)..."
+  claude_response=$(curl -s -w "\n%{http_code}" \
+    -X POST "https://api.anthropic.com/v1/messages" \
+    -H "x-api-key: ${ANTHROPIC_API_KEY}" \
+    -H "anthropic-version: 2023-06-01" \
+    -H "content-type: application/json" \
+    -d @"$claude_request_file")
+  http_code=$(echo "$claude_response" | tail -1)
+  response_body=$(echo "$claude_response" | sed '$d')
+
+  if [ "$http_code" != "200" ]; then
+    echo "::error::Claude API also failed. HTTP status: ${http_code}"
+    echo "$response_body" | jq . 2>/dev/null || echo "$response_body"
+    exit 1
+  fi
+
+  GEMINI_MODEL="Claude claude-sonnet-4-6"
+  review_text=$(echo "$response_body" | jq -r '.content[0].text')
+else
+  # Extract the model's text response from Gemini.
+  review_text=$(echo "$response_body" | jq -r '.candidates[0].content.parts[0].text')
 fi
 
-# Extract the model's text response.
-review_text=$(echo "$response_body" | jq -r '.candidates[0].content.parts[0].text')
 if [ -z "$review_text" ] || [ "$review_text" = "null" ]; then
-  echo "::error::Empty response from Gemini API"
+  echo "::error::Empty response from AI API"
   echo "$response_body" | jq .
   exit 1
 fi
@@ -125,7 +161,7 @@ review_body="## AI Code Review
 ${summary}
 
 ---
-*Reviewed by Gemini ${GEMINI_MODEL}*"
+*Reviewed by ${GEMINI_MODEL}*"
 
 if [ "$verdict" = "APPROVE" ]; then
   gh_flag="--approve"
