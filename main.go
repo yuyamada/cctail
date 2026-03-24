@@ -18,8 +18,8 @@ var (
 )
 
 func main() {
-	// --version: print version and exit.
-	if len(os.Args) == 2 && os.Args[1] == "--version" {
+	// --version / -v: print version and exit.
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-v") {
 		fmt.Printf("cctail %s (commit %s, built %s)\n", version, commit, date)
 		return
 	}
