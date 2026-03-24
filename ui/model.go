@@ -25,10 +25,6 @@ var (
 // It only clears the label if it still matches the original value.
 type clearCopiedMsg struct{ label string }
 
-// drainKeyRepeatMsg is sent after a short delay to signal that any buffered
-// key-repeat events for a direction should be discarded.
-type drainKeyRepeatMsg struct{ dir string }
-
 // keyRepeatThreshold is the minimum interval between processed arrow-key
 // events. Repeat events that arrive faster than this are discarded, preventing
 // the input buffer from continuing to scroll after the key is released.
