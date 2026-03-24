@@ -25,6 +25,11 @@ var (
 // It only clears the label if it still matches the original value.
 type clearCopiedMsg struct{ label string }
 
+// keyRepeatThreshold is the minimum interval between processed arrow-key
+// events. Repeat events that arrive faster than this are discarded, preventing
+// the input buffer from continuing to scroll after the key is released.
+const keyRepeatThreshold = 16 * time.Millisecond
+
 
 // NewLineMsg carries a newly parsed message from the watcher.
 type NewLineMsg struct {
@@ -105,6 +110,11 @@ type Model struct {
 	// are deferred until the user scrolls up close to the top of the rendered window.
 	// renderOffset == 0 means all messages from the beginning are rendered.
 	renderOffset int
+
+	// Key-repeat throttle: track when the last arrow key was processed so
+	// we can discard events that arrive faster than keyRepeatThreshold.
+	lastArrowTime time.Time
+	lastArrowDir  string // "up" or "down"
 }
 
 // toolCacheKey returns a cache key for a tool call render, encoding all inputs
@@ -471,6 +481,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.prevMatch() // no-op when searchMatches is empty
 			return m, nil
 		case msg.String() == "j" || msg.Type == tea.KeyDown:
+			// Drain key-repeat buffer: discard events that arrive faster than
+			// keyRepeatThreshold in the same direction (caused by held-key buffering).
+			now := time.Now()
+			if m.lastArrowDir == "down" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
+				return m, nil
+			}
+			m.lastArrowDir = "down"
+			m.lastArrowTime = now
+
 			// Skip blank separator lines (lineMap entry == "") between messages.
 			next := m.cursorLine + 1
 			for next < len(m.lineMap) && m.lineMap[next] == "" {
@@ -480,7 +499,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cursorLine = next
 				m.cursorCol = 1
 				m.focusedID = m.lineMap[next]
-				// Scroll viewport down if cursor went off-screen
+				// Keep viewport and cursor in sync: scroll viewport so cursor is visible.
 				if m.cursorLine >= m.viewport.YOffset+m.viewport.Height {
 					m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
 				}
@@ -492,6 +511,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case msg.String() == "k" || msg.Type == tea.KeyUp:
+			// Drain key-repeat buffer: discard events that arrive faster than
+			// keyRepeatThreshold in the same direction.
+			now := time.Now()
+			if m.lastArrowDir == "up" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
+				return m, nil
+			}
+			m.lastArrowDir = "up"
+			m.lastArrowTime = now
+
 			m.followMode = false
 			// Skip blank separator lines (lineMap entry == "") between messages.
 			prev := m.cursorLine - 1
@@ -502,7 +530,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cursorLine = prev
 				m.cursorCol = 1
 				m.focusedID = m.lineMap[prev]
-				// Scroll viewport up if cursor went off-screen
+				// Keep viewport and cursor in sync: scroll viewport so cursor is visible.
 				if m.cursorLine < m.viewport.YOffset {
 					m.viewport.SetYOffset(m.cursorLine)
 				}
