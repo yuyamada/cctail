@@ -1,0 +1,9 @@
+Here is some code:
+
+
+func hello() string {
+    return "world"
+}
+
+
+End.
