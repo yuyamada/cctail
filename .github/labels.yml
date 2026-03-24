@@ -1,0 +1,31 @@
+# GitHub issue labels for yuyamada/cctail
+# These labels are configured on the repository.
+# To re-create: run the commands in .github/scripts/create-labels.sh
+labels:
+  - name: bug
+    description: Something is broken
+    color: "d73a4a"
+
+  - name: feat
+    description: New feature or enhancement
+    color: "0075ca"
+
+  - name: chore
+    description: Maintenance, tooling, CI
+    color: "e4e669"
+
+  - name: perf
+    description: Performance improvement
+    color: "0e8a16"
+
+  - name: docs
+    description: Documentation only
+    color: "cfd3d7"
+
+  - name: good first issue
+    description: Low-complexity entry point for contributors
+    color: "7057ff"
+
+  - name: blocked
+    description: Waiting on something external
+    color: "e08000"
