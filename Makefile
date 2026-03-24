@@ -2,8 +2,10 @@
 
 all: build lint test
 
+VERSION ?= dev
+
 build:
-	go build ./...
+	go build -ldflags "-X main.version=$(VERSION)" ./...
 
 test:
 	go test ./...
