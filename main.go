@@ -10,7 +10,20 @@ import (
 	"github.com/yuyamada/cctail/ui"
 )
 
+// Build-time variables injected by goreleaser ldflags.
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
+
 func main() {
+	// --version: print version and exit.
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Printf("cctail %s (commit %s, built %s)\n", version, commit, date)
+		return
+	}
+
 	// --dump <path>: render session to stdout without TUI (for debugging)
 	if len(os.Args) == 3 && os.Args[1] == "--dump" {
 		if err := dump(os.Args[2]); err != nil {
