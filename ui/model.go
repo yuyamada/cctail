@@ -1380,11 +1380,12 @@ func (m *Model) renderStats() string {
 		m2 := int(dur.Minutes()) % 60
 		s := int(dur.Seconds()) % 60
 		var durStr string
-		if h > 0 {
+		switch {
+		case h > 0:
 			durStr = fmt.Sprintf("%dh %dm %ds", h, m2, s)
-		} else if m2 > 0 {
+		case m2 > 0:
 			durStr = fmt.Sprintf("%dm %ds", m2, s)
-		} else {
+		default:
 			durStr = fmt.Sprintf("%ds", s)
 		}
 		fmt.Fprintf(&sb, "  Duration:       %s\n", bold.Render(durStr))
@@ -1403,7 +1404,7 @@ func (m *Model) renderStats() string {
 	if estimatedCost > 0 {
 		var costStr string
 		if estimatedCost < 0.01 {
-			costStr = fmt.Sprintf("< $0.01")
+			costStr = "< $0.01"
 		} else {
 			costStr = fmt.Sprintf("~$%.2f", estimatedCost)
 		}
