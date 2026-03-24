@@ -92,6 +92,12 @@ type Model struct {
 	// Session selector overlay (opened with S key)
 	selectorMode bool
 	selectorIdx  int
+
+	// Lazy loading: renderOffset is the index into m.messages of the first message
+	// that has been rendered into m.content/m.lineMap. Messages before renderOffset
+	// are deferred until the user scrolls up close to the top of the rendered window.
+	// renderOffset == 0 means all messages from the beginning are rendered.
+	renderOffset int
 }
 
 // toolCacheKey returns a cache key for a tool call render, encoding all inputs
@@ -144,10 +150,25 @@ func (m Model) SwitchSession() bool { return m.switchSession }
 // or "" if no bracket navigation occurred.
 func (m Model) NextSessionPath() string { return m.nextSessionPath }
 
-// LoadMessages bulk-loads messages with a single viewport refresh (O(N))
-// and scrolls to the bottom so the most recent content is visible on startup.
+// lazyLoadChunk is the number of messages to render per lazy-load step when
+// the user scrolls up toward unrendered history.
+const lazyLoadChunk = 50
+
+// lazyInitialWindow is the maximum number of messages rendered on startup.
+// For sessions larger than this, older messages are loaded on demand as the
+// user scrolls toward the top.
+const lazyInitialWindow = 100
+
+// LoadMessages bulk-loads messages. For large sessions, only the most recent
+// lazyInitialWindow messages are rendered at startup; older messages are loaded
+// incrementally as the user scrolls up.
 func (m *Model) LoadMessages(msgs []session.Message) {
 	m.messages = msgs
+	if len(msgs) > lazyInitialWindow {
+		m.renderOffset = len(msgs) - lazyInitialWindow
+	} else {
+		m.renderOffset = 0
+	}
 	m.refreshViewport()
 	m.viewport.GotoBottom()
 }
@@ -480,6 +501,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				m.refreshViewport()
 			}
+			// Lazy loading: load more history when reaching the top.
+			m.maybeLoadMore()
 			return m, nil
 		case msg.String() == "l":
 			m.cursorCol++
@@ -615,6 +638,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	} else if m.viewport.YOffset < prevOffset {
 		m.followMode = false
 	}
+	// Lazy loading: extend render window when scrolling up toward unrendered history.
+	m.maybeLoadMore()
 	return m, cmd
 }
 
@@ -863,8 +888,26 @@ func (m *Model) refreshViewport() {
 	var sb strings.Builder
 	var lineMap []string
 
+	// Lazy loading: only render messages starting from renderOffset.
+	// This bounds the initial render cost for large sessions.
+	start := m.renderOffset
+	if start < 0 {
+		start = 0
+	}
+	if start > len(m.messages) {
+		start = len(m.messages)
+	}
+
+	// Prepend a banner when older messages are deferred.
+	if start > 0 {
+		banner := fmt.Sprintf("  [ %d earlier messages — scroll up to load ]", start)
+		bannerLine := lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(banner)
+		sb.WriteString(bannerLine + "\n")
+		lineMap = append(lineMap, "") // blank marker for separator
+	}
+
 	first := true
-	for _, msg := range m.messages {
+	for _, msg := range m.messages[start:] {
 		c, lines := m.renderMessageBlocks(msg)
 		if c == "" {
 			continue // skip messages with no renderable blocks (e.g. thinking-only)
@@ -883,6 +926,36 @@ func (m *Model) refreshViewport() {
 	m.content = sb.String()
 	m.lineMap = lineMap
 	m.setViewportContent()
+}
+
+// maybeLoadMore checks whether the viewport is near the top of the rendered
+// window and, if so, expands the render window backward by lazyLoadChunk messages.
+// Returns true if new content was prepended.
+func (m *Model) maybeLoadMore() bool {
+	if m.renderOffset <= 0 {
+		return false // already rendering from the beginning
+	}
+	// Load more when the viewport is within 5 lines of the top of rendered content.
+	if m.viewport.YOffset > 5 {
+		return false
+	}
+	prevOffset := m.renderOffset
+	m.renderOffset -= lazyLoadChunk
+	if m.renderOffset < 0 {
+		m.renderOffset = 0
+	}
+	// Rebuild content and adjust viewport offset to keep the same visual position.
+	prevLineCount := len(m.lineMap)
+	m.refreshViewport()
+	newLineCount := len(m.lineMap)
+	added := newLineCount - prevLineCount
+	if added > 0 {
+		m.viewport.SetYOffset(m.viewport.YOffset + added)
+		// Adjust cursorLine to account for prepended lines.
+		m.cursorLine += added
+	}
+	_ = prevOffset
+	return true
 }
 
 
