@@ -1301,11 +1301,20 @@ func copyToClipboard(text string) error {
 func (m *Model) renderStats() string {
 	// Aggregate token usage across all messages.
 	var totalIn, totalOut, totalCacheCreate, totalCacheRead int
+	var firstTs, lastTs time.Time
 	for _, msg := range m.messages {
 		totalIn += msg.Usage.InputTokens
 		totalOut += msg.Usage.OutputTokens
 		totalCacheCreate += msg.Usage.CacheCreationTokens
 		totalCacheRead += msg.Usage.CacheReadTokens
+		if !msg.Timestamp.IsZero() {
+			if firstTs.IsZero() || msg.Timestamp.Before(firstTs) {
+				firstTs = msg.Timestamp
+			}
+			if msg.Timestamp.After(lastTs) {
+				lastTs = msg.Timestamp
+			}
+		}
 	}
 
 	// Count tool calls by name.
@@ -1349,11 +1358,39 @@ func (m *Model) renderStats() string {
 		return fmt.Sprintf("%d", n)
 	}
 
+	// Cost estimate using approximate Claude pricing (per million tokens).
+	// Input: $3/M, Output: $15/M, Cache write: $3.75/M, Cache read: $0.30/M
+	estimatedCost := float64(totalIn)*3.0/1e6 +
+		float64(totalOut)*15.0/1e6 +
+		float64(totalCacheCreate)*3.75/1e6 +
+		float64(totalCacheRead)*0.30/1e6
+
 	header := styleOverlayHeader
 	dim := styleOverlayDim
 	bold := lipgloss.NewStyle().Bold(true)
+	errStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
 
 	var sb strings.Builder
+
+	// Session duration.
+	if !firstTs.IsZero() && !lastTs.IsZero() {
+		sb.WriteString(header.Render("  Session") + "\n")
+		dur := lastTs.Sub(firstTs)
+		h := int(dur.Hours())
+		m2 := int(dur.Minutes()) % 60
+		s := int(dur.Seconds()) % 60
+		var durStr string
+		if h > 0 {
+			durStr = fmt.Sprintf("%dh %dm %ds", h, m2, s)
+		} else if m2 > 0 {
+			durStr = fmt.Sprintf("%dm %ds", m2, s)
+		} else {
+			durStr = fmt.Sprintf("%ds", s)
+		}
+		fmt.Fprintf(&sb, "  Duration:       %s\n", bold.Render(durStr))
+		sb.WriteString("\n")
+	}
+
 	sb.WriteString(header.Render("  Token Usage") + "\n")
 	fmt.Fprintf(&sb, "  Input:          %s\n", bold.Render(fmtK(totalIn)))
 	fmt.Fprintf(&sb, "  Output:         %s\n", bold.Render(fmtK(totalOut)))
@@ -1363,7 +1400,17 @@ func (m *Model) renderStats() string {
 	if totalCacheRead > 0 {
 		fmt.Fprintf(&sb, "  Cache read:     %s\n", dim.Render(fmtK(totalCacheRead)))
 	}
+	if estimatedCost > 0 {
+		var costStr string
+		if estimatedCost < 0.01 {
+			costStr = fmt.Sprintf("< $0.01")
+		} else {
+			costStr = fmt.Sprintf("~$%.2f", estimatedCost)
+		}
+		fmt.Fprintf(&sb, "  Est. cost:      %s\n", dim.Render(costStr))
+	}
 	sb.WriteString("\n")
+
 	sb.WriteString(header.Render("  Tool Usage") + "\n")
 	if len(tools) == 0 {
 		sb.WriteString(dim.Render("  (no tool calls)") + "\n")
@@ -1375,16 +1422,20 @@ func (m *Model) renderStats() string {
 		totalErrors += t.errors
 		line := fmt.Sprintf("  %-20s %3d calls", t.name, t.calls)
 		if t.errors > 0 {
-			line += fmt.Sprintf("  (%d errors)", t.errors)
+			errPct := 100 * t.errors / t.calls
+			errInfo := fmt.Sprintf("  %d/%d failed (%d%%)", t.errors, t.calls, errPct)
+			sb.WriteString(line + errStyle.Render(errInfo) + "\n")
+		} else {
+			sb.WriteString(line + "\n")
 		}
-		sb.WriteString(line + "\n")
 	}
 	if len(tools) > 0 {
-		fmt.Fprintf(&sb, "  %-20s %3d calls", "Total", totalCalls)
+		line := fmt.Sprintf("  %-20s %3d calls", "Total", totalCalls)
 		if totalErrors > 0 {
-			fmt.Fprintf(&sb, "  (%d errors)", totalErrors)
+			errPct := 100 * totalErrors / totalCalls
+			line += errStyle.Render(fmt.Sprintf("  %d/%d failed (%d%%)", totalErrors, totalCalls, errPct))
 		}
-		sb.WriteString("\n")
+		sb.WriteString(line + "\n")
 	}
 	sb.WriteString("\n")
 	sb.WriteString(dim.Render("  i or Esc: close"))
