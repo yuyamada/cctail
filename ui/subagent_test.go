@@ -12,29 +12,16 @@ import (
 )
 
 func TestModelSubAgentIndex(t *testing.T) {
-	dir := t.TempDir()
-
-	// Parent session
-	parentJSONL := `{"type":"user","uuid":"u1","timestamp":"2024-01-01T12:00:00Z","message":{"role":"user","content":"hi"}}` + "\n"
-	parentPath := filepath.Join(dir, "parent-1234567.jsonl")
-	os.WriteFile(parentPath, []byte(parentJSONL), 0644)
-
-	// Child session linked to agent-tool-1
-	childJSONL := `{"parentToolUseID":"agent-tool-1","type":"user","uuid":"u2","timestamp":"2024-01-01T12:00:02Z","message":{"role":"user","content":"sub task"}}` + "\n"
-	os.WriteFile(filepath.Join(dir, "child-abcdefg.jsonl"), []byte(childJSONL), 0644)
-
-	info := session.SessionInfo{Path: parentPath, ShortID: "parent-"}
-	cfg := ui.Config{Width: 80, Height: 24, SessionInfo: info}
+	cfg := ui.Config{Width: 80, Height: 24}
 	m := ui.NewModel(cfg)
 
-	idx, err := session.BuildSubAgentIndex(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.SetSubAgentIndex(idx)
+	// Manually set index (BuildSubAgentIndex is tested in session package)
+	m.SetSubAgentIndex(session.SubAgentIndex{
+		"toolu_agent001": "/tmp/agent-abc.jsonl",
+	})
 
-	if !m.HasSubAgent("agent-tool-1") {
-		t.Error("should detect sub-agent for agent-tool-1")
+	if !m.HasSubAgent("toolu_agent001") {
+		t.Error("should detect sub-agent for toolu_agent001")
 	}
 	if m.HasSubAgent("nonexistent-id") {
 		t.Error("should not detect sub-agent for nonexistent ID")

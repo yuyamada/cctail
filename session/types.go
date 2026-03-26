@@ -52,11 +52,13 @@ type ToolResult struct {
 	IsError bool
 }
 
-// SubSession holds a lazily-parsed sub-agent session linked via parentToolUseID.
+// SubSession holds a lazily-parsed sub-agent session linked via agent_progress.
 type SubSession struct {
-	Path     string    // full path to the .jsonl file
-	ShortID  string    // first 7 chars of the filename stem
-	Messages []Message // parsed messages (populated on first expand)
+	Path        string    // full path to the .jsonl file
+	ShortID     string    // first 7 chars of the agentId
+	AgentType   string    // from .meta.json (e.g. "feature-dev:code-explorer")
+	Description string    // from .meta.json
+	Messages    []Message // parsed messages (populated on first expand)
 }
 
 // Usage holds token consumption for a single assistant turn.

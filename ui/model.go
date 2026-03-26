@@ -1678,15 +1678,20 @@ func (m *Model) loadSubSession(toolID, path string) {
 			if err != nil {
 				return
 			}
+			// Extract agentId from filename: "agent-<agentId>.jsonl"
 			stem := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-			shortID := stem
-			if len(stem) > 7 {
-				shortID = stem[:7]
+			agentID := strings.TrimPrefix(stem, "agent-")
+			shortID := agentID
+			if len(shortID) > 7 {
+				shortID = shortID[:7]
 			}
+			meta := session.ReadSubAgentMeta(path)
 			tc.SubSession = &session.SubSession{
-				Path:     path,
-				ShortID:  shortID,
-				Messages: msgs,
+				Path:        path,
+				ShortID:     shortID,
+				AgentType:   meta.AgentType,
+				Description: meta.Description,
+				Messages:    msgs,
 			}
 			m.messages[mi].Blocks[bi] = tc
 			return
