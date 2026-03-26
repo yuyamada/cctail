@@ -1216,21 +1216,98 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			expanded := m.expandedTools[b.ID]
 			fullExpand := m.fullExpandTools[b.ID]
 
-			// For Agent with SubSession, use render.Message for recursive rendering (skip cache).
+			// For Agent with SubSession, render header + sub-session blocks separately
+			// so each sub-session block gets its own ID in lineMap.
 			if b.Name == "Agent" && b.SubSession != nil && expanded {
-				opts := render.Options{
-					Width:         m.width - 1,
-					ExpandedTools: m.expandedTools,
+				parentColor := render.AgentBorderColor(b)
+				parentStyle := lipgloss.NewStyle().Foreground(parentColor)
+
+				// Check if focus is within this Agent block (header or any child).
+				focusInAgent := m.focusedID == b.ID
+				if !focusInAgent {
+					prefix := fmt.Sprintf("sub:%s:", b.SubSession.ShortID)
+					focusInAgent = strings.HasPrefix(m.focusedID, prefix)
+				}
+
+				header := render.ToolLine(b, m.width-1, m.cfg.SessionInfo.RootDir()) + "\n"
+				if focusInAgent {
+					lastFocusStyle = &parentStyle
+					header = m.applyFocusBorder(header, parentStyle)
+				} else {
+					header = padLines(header, m.width)
+				}
+				add(header, b.ID)
+
+				// Render each sub-session message with its own lineMap IDs.
+				// Build a translated ExpandedTools map: sub:shortID:rawID -> rawID lookup
+				childExpanded := make(map[string]bool)
+				for k, v := range m.expandedTools {
+					childExpanded[k] = v
+				}
+
+				childOpts := render.Options{
+					Width:         m.width - 1 - render.IndentWidth,
+					ExpandedTools: childExpanded,
 					RootDir:       m.cfg.SessionInfo.RootDir(),
-					Depth:         0,
+					Depth:         1,
 				}
-				rendered = render.Message(
-					session.Message{UUID: msg.UUID, Role: msg.Role, Blocks: []session.Block{b}},
-					opts,
-				)
-				if !strings.HasSuffix(rendered, "\n") {
-					rendered += "\n"
+				for _, childMsg := range b.SubSession.Messages {
+					for childBI, childBlock := range childMsg.Blocks {
+						var childID string
+						switch cb := childBlock.(type) {
+						case session.TextBlock:
+							childID = fmt.Sprintf("sub:%s:%s-%d", b.SubSession.ShortID, childMsg.UUID, childBI)
+						case session.ToolCall:
+							childID = fmt.Sprintf("sub:%s:%s", b.SubSession.ShortID, cb.ID)
+							// Sync expand state: if sub:X:rawID is expanded, also expand rawID
+							if m.expandedTools[childID] {
+								childExpanded[cb.ID] = true
+							}
+						case session.SkillBlock:
+							childID = fmt.Sprintf("sub:%s:%s", b.SubSession.ShortID, cb.ID)
+							if m.expandedTools[childID] {
+								childExpanded[cb.ID] = true
+							}
+						default:
+							childID = b.ID // fallback
+						}
+						childRendered := render.Message(
+							session.Message{UUID: childMsg.UUID, Role: childMsg.Role, Blocks: []session.Block{childBlock}},
+							childOpts,
+						)
+						if childRendered != "" {
+							if childID == m.focusedID {
+								var focusColor lipgloss.Color
+								switch cb := childBlock.(type) {
+								case session.ToolCall:
+									switch {
+									case cb.Result == nil:
+										focusColor = "246"
+									case cb.Result.IsError:
+										focusColor = "174"
+									default:
+										focusColor = "114"
+									}
+								default:
+									focusColor = "246"
+								}
+								s := lipgloss.NewStyle().Foreground(focusColor)
+								lastFocusStyle = &s
+								childRendered = m.applyFocusBorder(childRendered, s)
+							} else {
+								childRendered = padLines(childRendered, m.width-render.IndentWidth)
+							}
+							// Parent ▌ only when focus is within the Agent block.
+							if focusInAgent {
+								childRendered = render.IndentBlock(childRendered, 1, parentColor)
+							} else {
+								childRendered = padLines(childRendered, m.width)
+							}
+							add(childRendered, childID)
+						}
+					}
 				}
+				continue // skip the normal focus/add below
 			} else {
 				cacheKey := toolCacheKey(b, expanded, fullExpand, m.width)
 				if cached, ok := m.toolRenderCache[cacheKey]; ok {
@@ -1640,7 +1717,12 @@ func (m *Model) moveCursorToBlock(id string) {
 	for i, v := range m.lineMap {
 		if v == id {
 			m.cursorLine = i
-			m.cursorCol = 1
+			// Sub-session blocks have parent ▌ + focus ▌ prefix; offset cursor past them.
+			if strings.HasPrefix(id, "sub:") {
+				m.cursorCol = 1 + render.IndentWidth // past parent ▌
+			} else {
+				m.cursorCol = 1
+			}
 			return
 		}
 	}
@@ -1665,6 +1747,18 @@ func (m *Model) blockLineRange(id string) (lo, hi int) {
 	return lo, hi
 }
 
+// findToolCallSubSession returns the SubSession for a tool call ID, or nil.
+func (m *Model) findToolCallSubSession(id string) *session.SubSession {
+	for _, msg := range m.messages {
+		for _, block := range msg.Blocks {
+			if tc, ok := block.(session.ToolCall); ok && tc.ID == id {
+				return tc.SubSession
+			}
+		}
+	}
+	return nil
+}
+
 // loadSubSession parses a sub-agent session file and attaches it to the
 // ToolCall with the given ID in m.messages.
 func (m *Model) loadSubSession(toolID, path string) {
@@ -1678,15 +1772,20 @@ func (m *Model) loadSubSession(toolID, path string) {
 			if err != nil {
 				return
 			}
+			// Extract agentId from filename: "agent-<agentId>.jsonl"
 			stem := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-			shortID := stem
-			if len(stem) > 7 {
-				shortID = stem[:7]
+			agentID := strings.TrimPrefix(stem, "agent-")
+			shortID := agentID
+			if len(shortID) > 7 {
+				shortID = shortID[:7]
 			}
+			meta := session.ReadSubAgentMeta(path)
 			tc.SubSession = &session.SubSession{
-				Path:     path,
-				ShortID:  shortID,
-				Messages: msgs,
+				Path:        path,
+				ShortID:     shortID,
+				AgentType:   meta.AgentType,
+				Description: meta.Description,
+				Messages:    msgs,
 			}
 			m.messages[mi].Blocks[bi] = tc
 			return
@@ -1703,9 +1802,20 @@ func (m *Model) toggleExpand(id string) {
 	m.expandedTools[id] = nowExpanded
 
 	// Lazy-load sub-agent session on first expand of an Agent ToolCall.
-	if nowExpanded && m.subAgentIndex != nil {
-		if childPath, ok := m.subAgentIndex[id]; ok {
-			m.loadSubSession(id, childPath)
+	if nowExpanded {
+		if m.subAgentIndex != nil {
+			if childPath, ok := m.subAgentIndex[id]; ok {
+				m.loadSubSession(id, childPath)
+			}
+		}
+		// If not found, rebuild the index (handles live-tailed Agent calls).
+		if m.findToolCallSubSession(id) == nil && m.cfg.SessionInfo.Path != "" {
+			if idx, err := session.BuildSubAgentIndex(m.cfg.SessionInfo.Path); err == nil {
+				m.subAgentIndex = idx
+				if childPath, ok := idx[id]; ok {
+					m.loadSubSession(id, childPath)
+				}
+			}
 		}
 	}
 

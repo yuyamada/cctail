@@ -1,4 +1,0 @@
-{"parentToolUseID":"toolu_agent1","type":"user","uuid":"sub-u1","timestamp":"2024-01-01T12:00:02Z","message":{"role":"user","content":"find key files"}}
-{"type":"assistant","uuid":"sub-a1","timestamp":"2024-01-01T12:00:03Z","message":{"role":"assistant","content":[{"type":"text","text":"Searching..."},{"type":"tool_use","id":"sub-bash1","name":"Bash","input":{"command":"find . -name '*.go'"}}]}}
-{"type":"user","uuid":"sub-u2","timestamp":"2024-01-01T12:00:04Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"sub-bash1","content":"./main.go\n./session/parser.go\n./ui/model.go"}]}}
-{"type":"assistant","uuid":"sub-a2","timestamp":"2024-01-01T12:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"Found 3 key Go files."}]}}

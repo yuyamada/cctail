@@ -57,9 +57,11 @@ func TestToolExpandedWithSubSession(t *testing.T) {
 	if !strings.Contains(got, "Found 3 files") {
 		t.Error("expanded Agent should contain sub-session text")
 	}
-	// Should contain indent border
-	if !strings.Contains(got, "│") {
-		t.Error("sub-session content should have indent border")
+	if !strings.Contains(got, "Found 3 files") {
+		t.Error("sub-session content should be present")
+	}
+	if !strings.Contains(got, "▌") {
+		t.Error("sub-session should have dim ▌ nesting marker")
 	}
 }
 
@@ -70,15 +72,16 @@ func TestToolCollapsedAgentWithSubSession(t *testing.T) {
 		Input:  json.RawMessage(`{"description":"review code"}`),
 		Result: &session.ToolResult{Content: "Review complete"},
 		SubSession: &session.SubSession{
-			ShortID:  "def5678",
-			Messages: []session.Message{},
+			ShortID:   "def5678",
+			AgentType: "feature-dev:code-reviewer",
+			Messages:  []session.Message{},
 		},
 	}
 
 	got := render.ToolCollapsedPreview(tc, 80, "/project")
-	// Should show sub-session indicator
-	if !strings.Contains(got, "def5678") {
-		t.Error("collapsed Agent with sub-session should show ShortID indicator")
+	// Should show agent type as indicator
+	if !strings.Contains(got, "feature-dev:code-reviewer") {
+		t.Error("collapsed Agent with sub-session should show AgentType indicator")
 	}
 }
 
