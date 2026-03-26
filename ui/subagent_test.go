@@ -117,3 +117,45 @@ func TestExpandedAgentShowsSubSessionContent(t *testing.T) {
 		t.Error("expanded viewport should contain sub-session text 'sub result text'")
 	}
 }
+
+func TestSubSessionBlocksInBlockOrder(t *testing.T) {
+	dir := t.TempDir()
+	childJSONL := `{"parentToolUseID":"agent-tool-3","type":"user","uuid":"u2","timestamp":"2024-01-01T12:00:02Z","message":{"role":"user","content":"sub task"}}
+{"type":"assistant","uuid":"a2","timestamp":"2024-01-01T12:00:03Z","message":{"role":"assistant","content":[{"type":"text","text":"sub result"},{"type":"tool_use","id":"sub-bash-1","name":"Bash","input":{"command":"ls"}}]}}
+`
+	childPath := filepath.Join(dir, "child-navtest.jsonl")
+	os.WriteFile(childPath, []byte(childJSONL), 0644)
+
+	cfg := ui.Config{Width: 80, Height: 24}
+	m := ui.NewModel(cfg)
+	m.SetSubAgentIndex(session.SubAgentIndex{"agent-tool-3": childPath})
+	m.LoadMessages([]session.Message{
+		{
+			UUID: "m1",
+			Role: session.RoleAssistant,
+			Blocks: []session.Block{
+				session.ToolCall{
+					ID:     "agent-tool-3",
+					Name:   "Agent",
+					Input:  json.RawMessage(`{"description":"nav test"}`),
+					Result: &session.ToolResult{Content: "done"},
+				},
+			},
+		},
+	})
+
+	m.SetFocusedID("agent-tool-3")
+	m.ToggleExpandFocused()
+
+	ids := m.BlockOrder()
+	found := false
+	for _, id := range ids {
+		if strings.HasPrefix(id, "sub:") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("blockOrder should include sub-session block IDs prefixed with 'sub:', got %v", ids)
+	}
+}

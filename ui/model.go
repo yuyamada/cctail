@@ -239,6 +239,11 @@ func (m *Model) ViewportContent() string {
 	return m.content
 }
 
+// BlockOrder returns the IDs of all focusable blocks in document order (exported for testing).
+func (m *Model) BlockOrder() []string {
+	return m.blockOrder()
+}
+
 // lazyLoadChunk is the number of messages to render per lazy-load step when
 // the user scrolls up toward unrendered history.
 const lazyLoadChunk = 50
@@ -1551,6 +1556,28 @@ func (m *Model) blockOrder() []string {
 			case session.ToolCall:
 				if b.Name != "Skill" {
 					id = b.ID
+				}
+				// Include sub-session blocks when expanded
+				if b.Name == "Agent" && b.SubSession != nil && m.expandedTools[b.ID] {
+					ids = append(ids, id)
+					for _, subMsg := range b.SubSession.Messages {
+						for subBI, subBlock := range subMsg.Blocks {
+							var subID string
+							switch sb := subBlock.(type) {
+							case session.TextBlock:
+								_ = sb
+								subID = fmt.Sprintf("sub:%s:%s-%d", b.SubSession.ShortID, subMsg.UUID, subBI)
+							case session.ToolCall:
+								subID = fmt.Sprintf("sub:%s:%s", b.SubSession.ShortID, sb.ID)
+							case session.SkillBlock:
+								subID = fmt.Sprintf("sub:%s:%s", b.SubSession.ShortID, sb.ID)
+							}
+							if subID != "" {
+								ids = append(ids, subID)
+							}
+						}
+					}
+					id = "" // already added
 				}
 			case session.SkillBlock:
 				id = b.ID
