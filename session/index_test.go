@@ -1,6 +1,8 @@
 package session_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/yuyamada/cctail/session"
@@ -20,5 +22,47 @@ func TestToolCallHasSubSession(t *testing.T) {
 	}
 	if tc.SubSession.Path != "/tmp/test.jsonl" {
 		t.Errorf("SubSession.Path: want /tmp/test.jsonl, got %s", tc.SubSession.Path)
+	}
+}
+
+func TestBuildSubAgentIndex(t *testing.T) {
+	dir := t.TempDir()
+
+	// Parent session — no parentToolUseID
+	parentJSONL := `{"type":"user","uuid":"u1","timestamp":"2024-01-01T12:00:00Z","message":{"role":"user","content":"hi"}}` + "\n"
+	os.WriteFile(filepath.Join(dir, "parent-session-1234.jsonl"), []byte(parentJSONL), 0644)
+
+	// Sub-agent session — has parentToolUseID
+	childJSONL := `{"parentToolUseID":"tool-abc-123","type":"user","uuid":"u2","timestamp":"2024-01-01T12:00:01Z","message":{"role":"user","content":"sub task"}}` + "\n"
+	os.WriteFile(filepath.Join(dir, "child-session-5678.jsonl"), []byte(childJSONL), 0644)
+
+	// Another sub-agent session
+	child2JSONL := `{"parentToolUseID":"tool-def-456","type":"user","uuid":"u3","timestamp":"2024-01-01T12:00:02Z","message":{"role":"user","content":"sub task 2"}}` + "\n"
+	os.WriteFile(filepath.Join(dir, "child2-session-9abc.jsonl"), []byte(child2JSONL), 0644)
+
+	idx, err := session.BuildSubAgentIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(idx) != 2 {
+		t.Fatalf("want 2 entries, got %d", len(idx))
+	}
+	if idx["tool-abc-123"] != filepath.Join(dir, "child-session-5678.jsonl") {
+		t.Errorf("tool-abc-123: got %s", idx["tool-abc-123"])
+	}
+	if idx["tool-def-456"] != filepath.Join(dir, "child2-session-9abc.jsonl") {
+		t.Errorf("tool-def-456: got %s", idx["tool-def-456"])
+	}
+}
+
+func TestBuildSubAgentIndexEmptyDir(t *testing.T) {
+	dir := t.TempDir()
+	idx, err := session.BuildSubAgentIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(idx) != 0 {
+		t.Errorf("want 0 entries, got %d", len(idx))
 	}
 }
