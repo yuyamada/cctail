@@ -124,7 +124,7 @@ type Model struct {
 	// Key-repeat throttle: track when the last arrow key was processed so
 	// we can discard events that arrive faster than keyRepeatThreshold.
 	lastArrowTime time.Time
-	lastArrowDir  string // "up" or "down"
+	lastArrowDir  string // "up" or "down"; used only for arrow key throttling (not j/k)
 
 	// Visual selection mode (vim-style v / V / ctrl-v).
 	visualMode      VisualMode
@@ -569,6 +569,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case m.textMode && msg.Type == tea.KeyDown:
 			// Text mode: scroll viewport down by 1 line without moving cursor.
+			now := time.Now()
+			if m.lastArrowDir == "down" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
+				return m, nil
+			}
+			m.lastArrowDir = "down"
+			m.lastArrowTime = now
+
 			maxOffset := len(m.lineMap) - m.viewport.Height
 			if maxOffset < 0 {
 				maxOffset = 0
@@ -576,6 +583,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			newOffset := m.viewport.YOffset + 1
 			if newOffset > maxOffset {
 				newOffset = maxOffset
+			}
+			if newOffset >= maxOffset {
+				m.followMode = true
 			}
 			m.viewport.SetYOffset(newOffset)
 			m.setViewportContent()
@@ -610,6 +620,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case m.textMode && msg.Type == tea.KeyUp:
 			// Text mode: scroll viewport up by 1 line without moving cursor.
+			m.followMode = false
+			now := time.Now()
+			if m.lastArrowDir == "up" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
+				return m, nil
+			}
+			m.lastArrowDir = "up"
+			m.lastArrowTime = now
+
 			newOffset := m.viewport.YOffset - 1
 			if newOffset < 0 {
 				newOffset = 0
@@ -667,13 +685,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				maxOffset = 0
 			}
 			newOffset := m.viewport.YOffset + 1
-			if newOffset > maxOffset {
+			if newOffset >= maxOffset {
 				newOffset = maxOffset
 				m.followMode = true
 			} else {
 				m.followMode = false
 			}
 			m.viewport.SetYOffset(newOffset)
+			m.setViewportContent()
 			return m, nil
 		case msg.String() == "k":
 			// Block mode: move to previous block.
@@ -717,6 +736,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				newOffset = 0
 			}
 			m.viewport.SetYOffset(newOffset)
+			m.setViewportContent()
 			m.maybeLoadMore()
 			return m, nil
 		case key.Matches(msg, m.keys.FocusNext):

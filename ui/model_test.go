@@ -610,10 +610,15 @@ func TestArrowUpScrollsViewportWithoutMovingFocus(t *testing.T) {
 	m = sendKey(m, "G") // go to bottom
 	focusBefore := m.FocusedID()
 
+	offsetBefore := m.ViewportYOffset()
+
 	// Arrow up should scroll viewport without changing focus.
 	m = sendArrowUp(m)
 	if m.FocusedID() != focusBefore {
 		t.Errorf("arrow up should not change focus: got %q, want %q", m.FocusedID(), focusBefore)
+	}
+	if m.ViewportYOffset() >= offsetBefore {
+		t.Errorf("arrow up should scroll viewport up: offset %d should be < %d", m.ViewportYOffset(), offsetBefore)
 	}
 }
 
@@ -657,5 +662,43 @@ func TestTextModeArrowDownScrollsViewport(t *testing.T) {
 	m = sendArrowDown(m)
 	if m.CursorLine() != cursorBefore {
 		t.Errorf("arrow down in text mode should not move cursor: got %d, want %d", m.CursorLine(), cursorBefore)
+	}
+}
+
+func TestTextModeArrowUpScrollsViewport(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(session.Message{
+		UUID: "t1",
+		Role: session.RoleAssistant,
+		Blocks: []session.Block{
+			session.ToolCall{
+				ID:     "t1",
+				Name:   "Read",
+				Input:  json.RawMessage(`{"file_path":"foo.go"}`),
+				Result: &session.ToolResult{Content: strings.Repeat("line\n", 50), IsError: false},
+			},
+		},
+	})
+	// Focus and enter text mode.
+	m = sendKey(m, "j")
+	m = sendKey(m, "o")
+	if !m.TextMode() {
+		t.Fatal("should be in text mode")
+	}
+
+	// Scroll down first so we have room to scroll up.
+	m = sendArrowDown(m)
+	cursorBefore := m.CursorLine()
+	offsetBefore := m.ViewportYOffset()
+	if offsetBefore == 0 {
+		t.Fatal("setup: arrow down should have scrolled viewport; need more content")
+	}
+
+	m = sendArrowUp(m)
+	if m.CursorLine() != cursorBefore {
+		t.Errorf("arrow up in text mode should not move cursor: got %d, want %d", m.CursorLine(), cursorBefore)
+	}
+	if m.ViewportYOffset() >= offsetBefore {
+		t.Errorf("arrow up should scroll viewport up: offset %d should be < %d", m.ViewportYOffset(), offsetBefore)
 	}
 }
