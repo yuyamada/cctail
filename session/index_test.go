@@ -66,3 +66,33 @@ func TestBuildSubAgentIndexEmptyDir(t *testing.T) {
 		t.Errorf("want 0 entries, got %d", len(idx))
 	}
 }
+
+func TestParseAllFromPath(t *testing.T) {
+	dir := t.TempDir()
+	content := `{"type":"user","uuid":"u1","timestamp":"2024-01-01T12:00:00Z","message":{"role":"user","content":"hello"}}
+{"type":"assistant","uuid":"a1","timestamp":"2024-01-01T12:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"world"}]}}
+`
+	path := filepath.Join(dir, "test.jsonl")
+	os.WriteFile(path, []byte(content), 0644)
+
+	msgs, err := session.ParseAllFromPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 2 {
+		t.Fatalf("want 2 messages, got %d", len(msgs))
+	}
+	if msgs[0].Role != session.RoleUser {
+		t.Errorf("msg[0] role: want User, got %v", msgs[0].Role)
+	}
+	if msgs[1].Role != session.RoleAssistant {
+		t.Errorf("msg[1] role: want Assistant, got %v", msgs[1].Role)
+	}
+}
+
+func TestParseAllFromPathNotFound(t *testing.T) {
+	_, err := session.ParseAllFromPath("/nonexistent/path.jsonl")
+	if err == nil {
+		t.Error("want error for nonexistent file, got nil")
+	}
+}

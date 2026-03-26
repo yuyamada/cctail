@@ -307,3 +307,15 @@ func extractSkillName(text string) string {
 	}
 	return strings.ReplaceAll(path, "/", ":")
 }
+
+// ParseAllFromPath opens a JSONL file and parses all messages.
+// This is a convenience wrapper around ParseAll for loading sub-agent sessions.
+func ParseAllFromPath(path string) ([]Message, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	msgs, _, err := ParseAll(f)
+	return msgs, err
+}
