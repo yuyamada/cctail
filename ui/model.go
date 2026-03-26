@@ -1128,10 +1128,12 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			lineMap = append(lineMap, toolID)
 		}
 	}
+	var lastFocusStyle *lipgloss.Style
 	for blockIdx, block := range msg.Blocks {
 		if !shouldRenderBlock(m.filterMode, msg, block) {
 			continue
 		}
+		lastFocusStyle = nil
 		switch b := block.(type) {
 		case session.TextBlock:
 			textID := fmt.Sprintf("%s-%d", msg.UUID, blockIdx)
@@ -1143,8 +1145,9 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 				rendered = render.AssistantText(b.Text, m.width-1) + "\n"
 			}
 			if textID == m.focusedID {
-				// ● has no explicit color — use default fg
-				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle())
+				s := lipgloss.NewStyle().Foreground(lipgloss.Color("246"))
+				lastFocusStyle = &s
+				rendered = m.applyFocusBorder(rendered, s)
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
@@ -1182,7 +1185,9 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 				default:
 					bulletColor = "114" // ok green
 				}
-				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(bulletColor))
+				s := lipgloss.NewStyle().Foreground(bulletColor)
+				lastFocusStyle = &s
+				rendered = m.applyFocusBorder(rendered, s)
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
@@ -1195,7 +1200,9 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 				rendered = render.SkillCollapsedPreview(b) + "\n"
 			}
 			if b.ID == m.focusedID {
-				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(lipgloss.Color("114")))
+				s := lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
+				lastFocusStyle = &s
+				rendered = m.applyFocusBorder(rendered, s)
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
@@ -1203,7 +1210,9 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 		case session.InterruptBlock:
 			rendered := render.InterruptLine(b) + "\n"
 			if b.ID == m.focusedID {
-				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(lipgloss.Color("8")))
+				s := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+				lastFocusStyle = &s
+				rendered = m.applyFocusBorder(rendered, s)
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
@@ -1211,7 +1220,9 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 		case session.CommandBlock:
 			rendered := render.CommandLine(b, m.width) + "\n"
 			if b.ID == m.focusedID {
-				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle())
+				s := lipgloss.NewStyle().Foreground(lipgloss.Color("246"))
+				lastFocusStyle = &s
+				rendered = m.applyFocusBorder(rendered, s)
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
@@ -1219,10 +1230,17 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 		}
 	}
 	// Append per-turn token usage for assistant messages.
+	// The usage line inherits the focus border color from the last block in the message.
 	if msg.Role == session.RoleAssistant {
 		if line := render.TokenUsageLine(msg.Usage); line != "" {
 			usageID := fmt.Sprintf("%s-usage", msg.UUID)
-			add(padLines(line+"\n", m.width), usageID)
+			rendered := line + "\n"
+			if lastFocusStyle != nil {
+				rendered = m.applyFocusBorder(rendered, *lastFocusStyle)
+			} else {
+				rendered = padLines(rendered, m.width)
+			}
+			add(rendered, usageID)
 		}
 	}
 	return sb.String(), lineMap
