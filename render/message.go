@@ -34,6 +34,7 @@ type Options struct {
 	Width         int
 	ExpandedTools map[string]bool // set of tool call IDs that are expanded
 	RootDir       string          // project root for relativizing file paths (empty = absolute)
+	Depth         int             // nesting depth for sub-agent inline rendering (0 = top-level)
 }
 
 // RenderMarkdown applies basic terminal markdown formatting to assistant text.
