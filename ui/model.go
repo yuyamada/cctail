@@ -1087,6 +1087,13 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			add(rendered, b.ID)
 		}
 	}
+	// Append per-turn token usage for assistant messages.
+	if msg.Role == session.RoleAssistant {
+		if line := render.TokenUsageLine(msg.Usage); line != "" {
+			usageID := fmt.Sprintf("%s-usage", msg.UUID)
+			add(padLines(line+"\n", m.width), usageID)
+		}
+	}
 	return sb.String(), lineMap
 }
 
