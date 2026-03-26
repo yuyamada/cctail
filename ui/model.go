@@ -532,30 +532,55 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.setViewportContent()
 			return m, nil
 		case m.textMode && (msg.String() == "j" || msg.Type == tea.KeyDown):
-			// Text mode: move cursor down within the current block.
-			lo, hi := m.blockLineRange(m.focusedID)
+			// Text mode: move cursor down, crossing into the next block if needed.
+			_, hi := m.blockLineRange(m.focusedID)
 			next := m.cursorLine + 1
 			if next <= hi {
 				m.cursorLine = next
-				// Scroll viewport down if cursor went off-screen
-				if m.cursorLine >= m.viewport.YOffset+m.viewport.Height {
-					m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
-				}
 				m.setViewportContent()
+			} else {
+				// Cross into the next block.
+				order := m.blockOrder()
+				for i, id := range order {
+					if id == m.focusedID && i+1 < len(order) {
+						m.focusedID = order[i+1]
+						lo2, _ := m.blockLineRange(m.focusedID)
+						m.cursorLine = lo2
+						break
+					}
+				}
+				// Rebuild content so the focus border moves to the new block.
+				m.refreshViewport()
 			}
-			_ = lo // lo used implicitly via blockLineRange
+			// Scroll viewport down if cursor went off-screen
+			if m.cursorLine >= m.viewport.YOffset+m.viewport.Height {
+				m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
+			}
 			return m, nil
 		case m.textMode && (msg.String() == "k" || msg.Type == tea.KeyUp):
-			// Text mode: move cursor up within the current block.
+			// Text mode: move cursor up, crossing into the previous block if needed.
 			lo, _ := m.blockLineRange(m.focusedID)
 			prev := m.cursorLine - 1
 			if prev >= lo {
 				m.cursorLine = prev
-				// Scroll viewport up if cursor went off-screen
-				if m.cursorLine < m.viewport.YOffset {
-					m.viewport.SetYOffset(m.cursorLine)
-				}
 				m.setViewportContent()
+			} else {
+				// Cross into the previous block.
+				order := m.blockOrder()
+				for i, id := range order {
+					if id == m.focusedID && i > 0 {
+						m.focusedID = order[i-1]
+						_, hi2 := m.blockLineRange(m.focusedID)
+						m.cursorLine = hi2
+						break
+					}
+				}
+				// Rebuild content so the focus border moves to the new block.
+				m.refreshViewport()
+			}
+			// Scroll viewport up if cursor went off-screen
+			if m.cursorLine < m.viewport.YOffset {
+				m.viewport.SetYOffset(m.cursorLine)
 			}
 			// Lazy loading: load more history when reaching the top.
 			m.maybeLoadMore()
