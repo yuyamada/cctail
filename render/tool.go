@@ -176,6 +176,11 @@ func ToolLine(tc session.ToolCall, width int, rootDir string) string {
 	name := styleToolName.Render(displayToolName(tc.Name))
 	line := bullet + " " + name + "(" + args + ")"
 
+	// Show sub-session indicator for Agent tool_use with linked sub-agent session.
+	if tc.Name == "Agent" && tc.SubSession != nil {
+		line += " " + styleDim.Render("[sub-session: "+tc.SubSession.ShortID+"]")
+	}
+
 	if width <= 2 {
 		return line
 	}
