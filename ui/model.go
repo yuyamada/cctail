@@ -40,7 +40,6 @@ const (
 	VisualBlock                   // rectangular/block (ctrl-v)
 )
 
-
 // NewLineMsg carries a newly parsed message from the watcher.
 type NewLineMsg struct {
 	Message session.Message
@@ -74,25 +73,25 @@ type Config struct {
 
 // Model is the Bubble Tea model for the main viewport.
 type Model struct {
-	cfg           Config
-	messages      []session.Message
-	content       string // cached rendered viewport content (no cursor markup)
-	lineMap       []string
+	cfg             Config
+	messages        []session.Message
+	content         string // cached rendered viewport content (no cursor markup)
+	lineMap         []string
 	expandedTools   map[string]bool
 	fullExpandTools map[string]bool   // tools showing all output (no line limit)
 	toolRenderCache map[string]string // key: toolID+":"+expanded+":"+resultStatus+":"+width
-	focusedID     string // block ID of keyboard-focused block; "" = no focus
-	followMode    bool
-	statusLabel   string
-	viewport      viewport.Model
-	keys          KeyMap
-	width         int
-	height        int
+	focusedID       string            // block ID of keyboard-focused block; "" = no focus
+	followMode      bool
+	statusLabel     string
+	viewport        viewport.Model
+	keys            KeyMap
+	width           int
+	height          int
 	switchSession   bool
 	nextSessionPath string // non-empty when [ or ] was pressed; path to load next
-	cursorLine int // absolute line index into lineMap / content lines
-	cursorCol  int // visual column index within the cursor line
-	textMode   bool // true = text cursor visible inside expanded block; false = block navigation
+	cursorLine      int    // absolute line index into lineMap / content lines
+	cursorCol       int    // visual column index within the cursor line
+	textMode        bool   // true = text cursor visible inside expanded block; false = block navigation
 
 	// Search state
 	searchMode    bool          // true while user is typing the / query
@@ -178,6 +177,12 @@ func (m Model) FocusedID() string { return m.focusedID }
 
 // TextMode reports whether the model is in text-cursor mode (true) or block-navigation mode (false).
 func (m Model) TextMode() bool { return m.textMode }
+
+// ViewportYOffset returns the current viewport Y offset (top visible line).
+func (m Model) ViewportYOffset() int { return m.viewport.YOffset }
+
+// CursorLine returns the absolute line index of the text cursor.
+func (m Model) CursorLine() int { return m.cursorLine }
 
 // SwitchSession reports whether the model quit via the 's' key (session switch).
 func (m Model) SwitchSession() bool { return m.switchSession }
@@ -1171,7 +1176,6 @@ func (m *Model) maybeLoadMore() bool {
 	return true
 }
 
-
 // padLines prepends a leading space and pads each line to exactly width visual
 // columns. The leading space mirrors the ▌ column used by applyFocusBorder so
 // all lines share a consistent first-column indicator. rendered must end with "\n".
@@ -1323,7 +1327,6 @@ func focusedIndex(ids []string, current string) int {
 	}
 	return -1
 }
-
 
 // blockOrder returns the IDs of all focusable blocks in document order,
 // including text blocks (which use synthetic IDs).
