@@ -267,6 +267,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toolRenderCache = make(map[string]string)
 			m.refreshViewport()
 		}
+		if m.followMode {
+			m.viewport.GotoBottom()
+		}
 
 	case NewLineMsg:
 		if msg.IsContinuation {
