@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -131,6 +132,9 @@ type Model struct {
 	visualMode      VisualMode
 	visualStartLine int // line where selection began (inclusive)
 	visualEndLine   int // line where selection currently ends (inclusive)
+
+	// Sub-agent session index: parentToolUseID → session file path
+	subAgentIndex session.SubAgentIndex
 }
 
 // toolCacheKey returns a cache key for a tool call render, encoding all inputs
@@ -191,6 +195,54 @@ func (m Model) SwitchSession() bool { return m.switchSession }
 // NextSessionPath returns the session path to load when [ or ] was pressed,
 // or "" if no bracket navigation occurred.
 func (m Model) NextSessionPath() string { return m.nextSessionPath }
+
+// SetSubAgentIndex sets the sub-agent session index for linking Agent tool_use
+// blocks to their child sessions.
+func (m *Model) SetSubAgentIndex(idx session.SubAgentIndex) {
+	m.subAgentIndex = idx
+}
+
+// HasSubAgent reports whether a tool call ID has a linked sub-agent session.
+func (m *Model) HasSubAgent(toolID string) bool {
+	if m.subAgentIndex == nil {
+		return false
+	}
+	_, ok := m.subAgentIndex[toolID]
+	return ok
+}
+
+// SetFocusedID sets the currently focused block ID (exported for testing).
+func (m *Model) SetFocusedID(id string) {
+	m.focusedID = id
+}
+
+// ToggleExpandFocused toggles expansion of the currently focused block (exported for testing).
+func (m *Model) ToggleExpandFocused() {
+	m.toggleExpand(m.focusedID)
+}
+
+// FindToolCallInMessages searches all messages for a ToolCall with the given ID.
+// Returns a pointer to a copy, or nil if not found.
+func (m *Model) FindToolCallInMessages(id string) *session.ToolCall {
+	for mi := range m.messages {
+		for bi := range m.messages[mi].Blocks {
+			if tc, ok := m.messages[mi].Blocks[bi].(session.ToolCall); ok && tc.ID == id {
+				return &tc
+			}
+		}
+	}
+	return nil
+}
+
+// ViewportContent returns the current rendered content string (exported for testing).
+func (m *Model) ViewportContent() string {
+	return m.content
+}
+
+// BlockOrder returns the IDs of all focusable blocks in document order (exported for testing).
+func (m *Model) BlockOrder() []string {
+	return m.blockOrder()
+}
 
 // lazyLoadChunk is the number of messages to render per lazy-load step when
 // the user scrolls up toward unrendered history.
@@ -1163,21 +1215,39 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			var rendered string
 			expanded := m.expandedTools[b.ID]
 			fullExpand := m.fullExpandTools[b.ID]
-			cacheKey := toolCacheKey(b, expanded, fullExpand, m.width)
-			if cached, ok := m.toolRenderCache[cacheKey]; ok {
-				rendered = cached
-			} else {
-				rootDir := m.cfg.SessionInfo.RootDir()
-				if expanded {
-					maxLines := expandedMaxLines
-					if fullExpand {
-						maxLines = 0
-					}
-					rendered = render.ToolExpanded(b, m.width-1, rootDir, maxLines) + "\n"
-				} else {
-					rendered = render.ToolCollapsedPreview(b, m.width-1, rootDir) + "\n"
+
+			// For Agent with SubSession, use render.Message for recursive rendering (skip cache).
+			if b.Name == "Agent" && b.SubSession != nil && expanded {
+				opts := render.Options{
+					Width:         m.width - 1,
+					ExpandedTools: m.expandedTools,
+					RootDir:       m.cfg.SessionInfo.RootDir(),
+					Depth:         0,
 				}
-				m.toolRenderCache[cacheKey] = rendered
+				rendered = render.Message(
+					session.Message{UUID: msg.UUID, Role: msg.Role, Blocks: []session.Block{b}},
+					opts,
+				)
+				if !strings.HasSuffix(rendered, "\n") {
+					rendered += "\n"
+				}
+			} else {
+				cacheKey := toolCacheKey(b, expanded, fullExpand, m.width)
+				if cached, ok := m.toolRenderCache[cacheKey]; ok {
+					rendered = cached
+				} else {
+					rootDir := m.cfg.SessionInfo.RootDir()
+					if expanded {
+						maxLines := expandedMaxLines
+						if fullExpand {
+							maxLines = 0
+						}
+						rendered = render.ToolExpanded(b, m.width-1, rootDir, maxLines) + "\n"
+					} else {
+						rendered = render.ToolCollapsedPreview(b, m.width-1, rootDir) + "\n"
+					}
+					m.toolRenderCache[cacheKey] = rendered
+				}
 			}
 			if b.ID == m.focusedID {
 				var bulletColor lipgloss.Color
@@ -1491,6 +1561,28 @@ func (m *Model) blockOrder() []string {
 				if b.Name != "Skill" {
 					id = b.ID
 				}
+				// Include sub-session blocks when expanded
+				if b.Name == "Agent" && b.SubSession != nil && m.expandedTools[b.ID] {
+					ids = append(ids, id)
+					for _, subMsg := range b.SubSession.Messages {
+						for subBI, subBlock := range subMsg.Blocks {
+							var subID string
+							switch sb := subBlock.(type) {
+							case session.TextBlock:
+								_ = sb
+								subID = fmt.Sprintf("sub:%s:%s-%d", b.SubSession.ShortID, subMsg.UUID, subBI)
+							case session.ToolCall:
+								subID = fmt.Sprintf("sub:%s:%s", b.SubSession.ShortID, sb.ID)
+							case session.SkillBlock:
+								subID = fmt.Sprintf("sub:%s:%s", b.SubSession.ShortID, sb.ID)
+							}
+							if subID != "" {
+								ids = append(ids, subID)
+							}
+						}
+					}
+					id = "" // already added
+				}
 			case session.SkillBlock:
 				id = b.ID
 			case session.InterruptBlock:
@@ -1573,6 +1665,35 @@ func (m *Model) blockLineRange(id string) (lo, hi int) {
 	return lo, hi
 }
 
+// loadSubSession parses a sub-agent session file and attaches it to the
+// ToolCall with the given ID in m.messages.
+func (m *Model) loadSubSession(toolID, path string) {
+	for mi := range m.messages {
+		for bi := range m.messages[mi].Blocks {
+			tc, ok := m.messages[mi].Blocks[bi].(session.ToolCall)
+			if !ok || tc.ID != toolID || tc.SubSession != nil {
+				continue
+			}
+			msgs, err := session.ParseAllFromPath(path)
+			if err != nil {
+				return
+			}
+			stem := strings.TrimSuffix(filepath.Base(path), ".jsonl")
+			shortID := stem
+			if len(stem) > 7 {
+				shortID = stem[:7]
+			}
+			tc.SubSession = &session.SubSession{
+				Path:     path,
+				ShortID:  shortID,
+				Messages: msgs,
+			}
+			m.messages[mi].Blocks[bi] = tc
+			return
+		}
+	}
+}
+
 func (m *Model) toggleExpand(id string) {
 	if id == "" {
 		return
@@ -1580,6 +1701,14 @@ func (m *Model) toggleExpand(id string) {
 	nowExpanded := !m.expandedTools[id]
 	savedOffset := m.viewport.YOffset
 	m.expandedTools[id] = nowExpanded
+
+	// Lazy-load sub-agent session on first expand of an Agent ToolCall.
+	if nowExpanded && m.subAgentIndex != nil {
+		if childPath, ok := m.subAgentIndex[id]; ok {
+			m.loadSubSession(id, childPath)
+		}
+	}
+
 	m.refreshViewport()
 	if m.searchQuery != "" {
 		m.computeSearchMatches()

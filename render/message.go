@@ -34,6 +34,7 @@ type Options struct {
 	Width         int
 	ExpandedTools map[string]bool // set of tool call IDs that are expanded
 	RootDir       string          // project root for relativizing file paths (empty = absolute)
+	Depth         int             // nesting depth for sub-agent inline rendering (0 = top-level)
 }
 
 // RenderMarkdown applies basic terminal markdown formatting to assistant text.
@@ -530,10 +531,26 @@ func Message(msg session.Message, opts Options) string {
 			}
 			if opts.ExpandedTools[b.ID] {
 				sb.WriteString(ToolExpanded(b, opts.Width, opts.RootDir, 0))
+				sb.WriteString("\n")
+				// Render sub-agent session inline when expanded
+				if b.Name == "Agent" && b.SubSession != nil {
+					childOpts := Options{
+						Width:         opts.Width - indentWidth,
+						ExpandedTools: opts.ExpandedTools,
+						RootDir:       opts.RootDir,
+						Depth:         opts.Depth + 1,
+					}
+					for _, childMsg := range b.SubSession.Messages {
+						childRendered := Message(childMsg, childOpts)
+						if childRendered != "" {
+							sb.WriteString(IndentBlock(childRendered, opts.Depth+1))
+						}
+					}
+				}
 			} else {
 				sb.WriteString(ToolCollapsedPreview(b, opts.Width, opts.RootDir))
+				sb.WriteString("\n")
 			}
-			sb.WriteString("\n")
 		case session.SkillBlock:
 			if opts.ExpandedTools[b.ID] {
 				sb.WriteString(SkillExpanded(b, opts.Width))

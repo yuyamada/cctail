@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yuyamada/cctail/render"
@@ -156,6 +157,11 @@ func run(sessionPath string, showPicker bool) (done bool, nextPath string, err e
 		SessionIdx:  sessionIdx,
 	})
 	m.LoadMessages(messages)
+
+	// Build sub-agent session index for linking Agent tool_use to child sessions.
+	if idx, idxErr := session.BuildSubAgentIndex(filepath.Dir(sessionPath)); idxErr == nil {
+		m.SetSubAgentIndex(idx)
+	}
 
 	// Clear the visible screen area so the shell command line that launched
 	// cctail doesn't appear at the top of the TUI. The scrollback buffer is

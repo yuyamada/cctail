@@ -37,10 +37,11 @@ func (t TextBlock) blockType() string { return "text" }
 // ToolCall pairs a tool_use with its (possibly pending) tool_result.
 // Result is nil when the tool call is in-flight.
 type ToolCall struct {
-	ID     string
-	Name   string
-	Input  json.RawMessage
-	Result *ToolResult // nil = in-flight
+	ID         string
+	Name       string
+	Input      json.RawMessage
+	Result     *ToolResult // nil = in-flight
+	SubSession *SubSession // non-nil when a linked sub-agent session exists
 }
 
 func (t ToolCall) blockType() string { return "tool_call" }
@@ -49,6 +50,13 @@ func (t ToolCall) blockType() string { return "tool_call" }
 type ToolResult struct {
 	Content string
 	IsError bool
+}
+
+// SubSession holds a lazily-parsed sub-agent session linked via parentToolUseID.
+type SubSession struct {
+	Path     string    // full path to the .jsonl file
+	ShortID  string    // first 7 chars of the filename stem
+	Messages []Message // parsed messages (populated on first expand)
 }
 
 // Usage holds token consumption for a single assistant turn.
