@@ -547,6 +547,16 @@ func sendRune(m ui.Model, r rune) ui.Model {
 	return updated.(ui.Model)
 }
 
+func sendArrowDown(m ui.Model) ui.Model {
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	return updated.(ui.Model)
+}
+
+func sendArrowUp(m ui.Model) ui.Model {
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	return updated.(ui.Model)
+}
+
 func TestSearchModeGlobalKeysPassthrough(t *testing.T) {
 	// In search mode, keys like q, s, S, [, ] should be appended to the
 	// search query rather than triggering quit or session navigation.
@@ -567,5 +577,85 @@ func TestSearchModeGlobalKeysPassthrough(t *testing.T) {
 	// Should still be in search mode (Enter/Esc hints visible).
 	if !strings.Contains(view, "Enter:search") {
 		t.Errorf("should still be in search mode, got view:\n%s", view)
+	}
+}
+
+func TestArrowDownScrollsViewportWithoutMovingFocus(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	// Add enough content to make viewport scrollable.
+	m.AddMessage(makeMsg(session.RoleAssistant, strings.Repeat("line\n", 50)))
+	m.AddMessage(makeMsg(session.RoleUser, "short"))
+
+	// Focus first block with j.
+	m = sendKey(m, "j")
+	focusBefore := m.FocusedID()
+	offsetBefore := m.ViewportYOffset()
+
+	// Arrow down should scroll viewport, not change focus.
+	m = sendArrowDown(m)
+	if m.FocusedID() != focusBefore {
+		t.Errorf("arrow down should not change focus: got %q, want %q", m.FocusedID(), focusBefore)
+	}
+	if m.ViewportYOffset() <= offsetBefore {
+		t.Errorf("arrow down should scroll viewport down: offset %d should be > %d", m.ViewportYOffset(), offsetBefore)
+	}
+}
+
+func TestArrowUpScrollsViewportWithoutMovingFocus(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeMsg(session.RoleAssistant, strings.Repeat("line\n", 50)))
+
+	// Scroll down first so we have room to scroll up.
+	m = sendKey(m, "j")
+	m = sendKey(m, "G") // go to bottom
+	focusBefore := m.FocusedID()
+
+	// Arrow up should scroll viewport without changing focus.
+	m = sendArrowUp(m)
+	if m.FocusedID() != focusBefore {
+		t.Errorf("arrow up should not change focus: got %q, want %q", m.FocusedID(), focusBefore)
+	}
+}
+
+func TestJKeyStillMovesFocusInBlockMode(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeMsg(session.RoleAssistant, "first"))
+	m.AddMessage(makeMsg(session.RoleUser, "second"))
+
+	m = sendKey(m, "j")
+	first := m.FocusedID()
+	m = sendKey(m, "j")
+	second := m.FocusedID()
+	if first == second {
+		t.Error("j should move focus to the next block")
+	}
+}
+
+func TestArrowUpDisablesFollowMode(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeMsg(session.RoleUser, strings.Repeat("line\n", 50)))
+	if !m.FollowMode() {
+		t.Fatal("should start with follow mode on")
+	}
+	m = sendArrowUp(m)
+	if m.FollowMode() {
+		t.Error("arrow up should disable follow mode")
+	}
+}
+
+func TestTextModeArrowDownScrollsViewport(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeToolMsg("t1", "Read"))
+	// Focus and enter text mode.
+	m = sendKey(m, "j")
+	m = sendKey(m, "o")
+	if !m.TextMode() {
+		t.Fatal("should be in text mode")
+	}
+	cursorBefore := m.CursorLine()
+
+	m = sendArrowDown(m)
+	if m.CursorLine() != cursorBefore {
+		t.Errorf("arrow down in text mode should not move cursor: got %d, want %d", m.CursorLine(), cursorBefore)
 	}
 }
