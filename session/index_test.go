@@ -3,6 +3,7 @@ package session_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yuyamada/cctail/session"
@@ -87,6 +88,56 @@ func TestParseAllFromPath(t *testing.T) {
 	}
 	if msgs[1].Role != session.RoleAssistant {
 		t.Errorf("msg[1] role: want Assistant, got %v", msgs[1].Role)
+	}
+}
+
+func TestBuildSubAgentIndexWithTestdata(t *testing.T) {
+	dir := t.TempDir()
+
+	parentData, err := os.ReadFile("testdata/parent_with_agent.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "parent-1234567.jsonl"), parentData, 0644)
+
+	childData, err := os.ReadFile("testdata/child_subagent.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "child-abcdefg.jsonl"), childData, 0644)
+
+	idx, err := session.BuildSubAgentIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	childPath, ok := idx["toolu_agent1"]
+	if !ok {
+		t.Fatal("index should contain toolu_agent1")
+	}
+
+	msgs, err := session.ParseAllFromPath(childPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 3 {
+		t.Fatalf("want 3 messages in child session, got %d", len(msgs))
+	}
+
+	// Verify the child has a Bash tool call with result
+	assistantMsg := msgs[1]
+	if len(assistantMsg.Blocks) < 2 {
+		t.Fatalf("want >= 2 blocks in assistant message, got %d", len(assistantMsg.Blocks))
+	}
+	tc, ok := assistantMsg.Blocks[1].(session.ToolCall)
+	if !ok {
+		t.Fatal("block[1] should be ToolCall")
+	}
+	if tc.Name != "Bash" {
+		t.Errorf("tool name: want Bash, got %s", tc.Name)
+	}
+	if tc.Result == nil || !strings.Contains(tc.Result.Content, "main.go") {
+		t.Error("Bash result should contain main.go")
 	}
 }
 
