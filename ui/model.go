@@ -1143,8 +1143,7 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 				rendered = render.AssistantText(b.Text, m.width-1) + "\n"
 			}
 			if textID == m.focusedID {
-				// ● has no explicit color — use default fg
-				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle())
+				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(lipgloss.Color("246")))
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
@@ -1211,7 +1210,7 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 		case session.CommandBlock:
 			rendered := render.CommandLine(b, m.width) + "\n"
 			if b.ID == m.focusedID {
-				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle())
+				rendered = m.applyFocusBorder(rendered, lipgloss.NewStyle().Foreground(lipgloss.Color("246")))
 			} else {
 				rendered = padLines(rendered, m.width)
 			}
