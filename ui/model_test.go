@@ -546,3 +546,26 @@ func sendRune(m ui.Model, r rune) ui.Model {
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	return updated.(ui.Model)
 }
+
+func TestSearchModeGlobalKeysPassthrough(t *testing.T) {
+	// In search mode, keys like q, s, S, [, ] should be appended to the
+	// search query rather than triggering quit or session navigation.
+	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
+	m.AddMessage(makeMsg(session.RoleAssistant, "hello world"))
+
+	m = sendKey(m, "/")
+
+	for _, key := range []string{"q", "s", "S", "[", "]"} {
+		m = sendKey(m, key)
+	}
+
+	view := m.View()
+	// The search bar should show the typed characters.
+	if !strings.Contains(view, "/qsS[]") {
+		t.Errorf("search mode should accept q, s, S, [, ] as input, got view:\n%s", view)
+	}
+	// Should still be in search mode (Enter/Esc hints visible).
+	if !strings.Contains(view, "Enter:search") {
+		t.Errorf("should still be in search mode, got view:\n%s", view)
+	}
+}

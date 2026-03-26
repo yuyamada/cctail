@@ -95,10 +95,10 @@ type Model struct {
 	textMode   bool // true = text cursor visible inside expanded block; false = block navigation
 
 	// Search state
-	searchMode    bool   // true while user is typing the / query
-	searchQuery   string // active search string (empty = no search)
-	searchMatches []int  // line indices (one per line) with at least one match
-	searchIdx     int    // current match index (-1 = none)
+	searchMode    bool          // true while user is typing the / query
+	searchQuery   string        // active search string (empty = no search)
+	searchMatches []searchMatch // per-occurrence match positions (line + visible rune col)
+	searchIdx     int           // current match index (-1 = none)
 
 	// Filter state
 	filterMode FilterMode // active message type filter
@@ -388,10 +388,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Global keys — always handled by the outer model regardless of active pane.
 		// This includes any key that could trigger tea.Quit or session navigation,
 		// which must not be forwarded to the split pane's Update.
+		// Exception: in search mode, only Ctrl-C quits; letter keys are search input.
 		switch {
-		case msg.String() == "q" || msg.Type == tea.KeyCtrlC:
+		case msg.Type == tea.KeyCtrlC:
 			return m, tea.Quit
-		case msg.String() == "S":
+		case msg.String() == "q" && !m.searchMode:
+			return m, tea.Quit
+		case msg.String() == "S" && !m.searchMode:
 			switch {
 			case m.splitPane != nil:
 				m.closeSplit()
@@ -411,7 +414,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.splitPane.setViewportContent()
 			return m, nil
 		// [, ], s always navigate the main (left) session, regardless of active pane.
-		case msg.String() == "[":
+		// In search mode these keys are treated as search input, not navigation.
+		case msg.String() == "[" && !m.searchMode:
 			all := m.cfg.AllSessions
 			idx := m.cfg.SessionIdx
 			if len(all) > 0 && idx > 0 {
@@ -420,7 +424,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.statusLabel = "no older session"
 			return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearCopiedMsg{label: "no older session"} })
-		case msg.String() == "]":
+		case msg.String() == "]" && !m.searchMode:
 			all := m.cfg.AllSessions
 			idx := m.cfg.SessionIdx
 			if len(all) > 0 && idx < len(all)-1 {
@@ -429,7 +433,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.statusLabel = "no newer session"
 			return m, tea.Tick(2*time.Second, func(time.Time) tea.Msg { return clearCopiedMsg{label: "no newer session"} })
-		case msg.String() == "s":
+		case msg.String() == "s" && !m.searchMode:
 			m.switchSession = true
 			return m, tea.Quit
 		}
@@ -454,6 +458,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.setViewportContent()
 			case tea.KeyEnter:
 				m.searchMode = false
+				m.syncFocusToSearchMatch()
 				m.scrollToCurrentMatch()
 				m.setViewportContent()
 			case tea.KeyBackspace:
@@ -1196,10 +1201,12 @@ func (m *Model) setViewportContent() {
 	// Apply search highlights before cursor highlight.
 	if m.searchQuery != "" {
 		for i, line := range lines {
-			isCurrent := m.searchIdx >= 0 &&
-				m.searchIdx < len(m.searchMatches) &&
-				m.searchMatches[m.searchIdx] == i
-			lines[i] = highlightSearchInLine(line, m.searchQuery, isCurrent)
+			currentCol := -1
+			if m.searchIdx >= 0 && m.searchIdx < len(m.searchMatches) &&
+				m.searchMatches[m.searchIdx].line == i {
+				currentCol = m.searchMatches[m.searchIdx].col
+			}
+			lines[i] = highlightSearchInLine(line, m.searchQuery, currentCol)
 		}
 	}
 	// Only show text cursor in text mode; block mode highlights the entire block via focus border.

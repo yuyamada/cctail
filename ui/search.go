@@ -8,6 +8,12 @@ import (
 	"github.com/yuyamada/cctail/session"
 )
 
+// searchMatch identifies a single occurrence of the search query in the content.
+type searchMatch struct {
+	line int // line index into content
+	col  int // visible rune index of match start within the line (-1 for collapsed tool matches)
+}
+
 // ansiStrip removes all CSI escape sequences from s, returning only visible text.
 func ansiStrip(s string) string {
 	var out strings.Builder
@@ -19,10 +25,11 @@ func ansiStrip(s string) string {
 
 // highlightSearchInLine injects ANSI highlight codes around all case-insensitive
 // occurrences of query in line, which may contain ANSI escape sequences.
-// isCurrent selects orange (current match) vs yellow (all other matches).
+// currentCol is the visible rune index of the focused match on this line, or -1
+// if none. The focused match gets orange; all others get dark gray.
 // Uses the same trackBg mechanism as insertCursorAt to restore pre-existing
 // background colors after each match span ends.
-func highlightSearchInLine(line, query string, isCurrent bool) string {
+func highlightSearchInLine(line, query string, currentCol int) string {
 	if query == "" {
 		return line
 	}
@@ -69,10 +76,10 @@ func highlightSearchInLine(line, query string, isCurrent bool) string {
 		return line
 	}
 
-	hlColor := "\x1b[43m" // yellow
-	if isCurrent {
-		hlColor = "\x1b[48;5;214m" // orange
-	}
+	const (
+		hlDefault = "\x1b[48;5;239m"  // dark gray (non-focused matches)
+		hlCurrent = "\x1b[48;5;214m"  // orange (focused match)
+	)
 
 	// Replay original string, injecting highlight codes at match boundaries.
 	// bgAtMatchStart captures the bg value at the moment a span opens, so that
@@ -93,7 +100,11 @@ func highlightSearchInLine(line, query string, isCurrent bool) string {
 		// Inject start-of-highlight before this rune; snapshot bg at entry.
 		if spanIdx < len(spans) && visIdx == spans[spanIdx].start {
 			bgAtMatchStart = activeBg
-			out.WriteString(hlColor)
+			if spans[spanIdx].start == currentCol {
+				out.WriteString(hlCurrent)
+			} else {
+				out.WriteString(hlDefault)
+			}
 		}
 
 		out.WriteRune(r)
@@ -122,7 +133,7 @@ func parseSearchPrefix(query string) (prefix, remainder string) {
 }
 
 // computeSearchMatches rebuilds searchMatches from m.content using m.searchQuery
-// (case-insensitive, one entry per matching line). Sets searchIdx to 0 if matches
+// (case-insensitive, one entry per occurrence). Sets searchIdx to 0 if matches
 // exist, -1 otherwise.
 //
 // Prefix filters narrow matches by block type:
@@ -141,11 +152,19 @@ func (m *Model) computeSearchMatches() {
 	if prefix == "" {
 		// Default: search all visible text (rendered content).
 		q := strings.ToLower(m.searchQuery)
-		seen := make(map[int]bool)
+		qLen := len([]rune(q))
+		seenLines := make(map[int]bool)
 		for i, line := range strings.Split(m.content, "\n") {
-			if strings.Contains(strings.ToLower(ansiStrip(line)), q) {
-				m.searchMatches = append(m.searchMatches, i)
-				seen[i] = true
+			stripped := strings.ToLower(ansiStrip(line))
+			runes := []rune(stripped)
+			for pos := 0; pos <= len(runes)-qLen; {
+				if string(runes[pos:pos+qLen]) == q {
+					m.searchMatches = append(m.searchMatches, searchMatch{line: i, col: pos})
+					seenLines[i] = true
+					pos += qLen
+				} else {
+					pos++
+				}
 			}
 		}
 		// Also search collapsed ToolCall content (not present in m.content).
@@ -164,15 +183,21 @@ func (m *Model) computeSearchMatches() {
 				}
 				// Find the first lineMap entry for this block (collapsed header).
 				for i, id := range m.lineMap {
-					if id == tc.ID && !seen[i] {
-						m.searchMatches = append(m.searchMatches, i)
-						seen[i] = true
+					if id == tc.ID && !seenLines[i] {
+						m.searchMatches = append(m.searchMatches, searchMatch{line: i, col: -1})
+						seenLines[i] = true
 						break
 					}
 				}
 			}
 		}
-		sort.Ints(m.searchMatches)
+		// Sort by (line, col) descending — newest (bottom) first.
+		sort.Slice(m.searchMatches, func(i, j int) bool {
+			if m.searchMatches[i].line != m.searchMatches[j].line {
+				return m.searchMatches[i].line > m.searchMatches[j].line
+			}
+			return m.searchMatches[i].col > m.searchMatches[j].col
+		})
 	} else {
 		// Build block ID → ToolCall index for prefix-filtered search.
 		toolByID := m.buildToolIndex()
@@ -197,7 +222,7 @@ func (m *Model) computeSearchMatches() {
 		// Map matching block IDs to content line indices via lineMap.
 		for i, id := range m.lineMap {
 			if matchingIDs[id] {
-				m.searchMatches = append(m.searchMatches, i)
+				m.searchMatches = append(m.searchMatches, searchMatch{line: i, col: -1})
 			}
 		}
 	}
@@ -228,7 +253,7 @@ func (m *Model) scrollToCurrentMatch() {
 	if m.searchIdx < 0 || m.searchIdx >= len(m.searchMatches) {
 		return
 	}
-	line := m.searchMatches[m.searchIdx]
+	line := m.searchMatches[m.searchIdx].line
 	if line < m.viewport.YOffset || line >= m.viewport.YOffset+m.viewport.Height {
 		m.viewport.SetYOffset(line)
 	}
@@ -242,7 +267,7 @@ func (m *Model) expandMatchIfCollapsed() {
 	if m.searchIdx < 0 || m.searchIdx >= len(m.searchMatches) {
 		return
 	}
-	line := m.searchMatches[m.searchIdx]
+	line := m.searchMatches[m.searchIdx].line
 	if line < 0 || line >= len(m.lineMap) {
 		return
 	}
@@ -258,9 +283,9 @@ func (m *Model) expandMatchIfCollapsed() {
 				m.toolRenderCache = make(map[string]string)
 				m.refreshViewport()
 				m.computeSearchMatches()
-				// Re-find searchIdx: first match line whose block is this ID.
-				for i, li := range m.searchMatches {
-					if li < len(m.lineMap) && m.lineMap[li] == blockID {
+				// Re-find searchIdx: first match whose block is this ID.
+				for i, sm := range m.searchMatches {
+					if sm.line < len(m.lineMap) && m.lineMap[sm.line] == blockID {
 						m.searchIdx = i
 						return
 					}
@@ -271,26 +296,48 @@ func (m *Model) expandMatchIfCollapsed() {
 	}
 }
 
+// syncFocusToSearchMatch moves focusedID and cursorLine to the block and line
+// of the current search match so that subsequent cursor movement (j/k) starts
+// from the match position rather than the pre-search location.
+func (m *Model) syncFocusToSearchMatch() {
+	if m.searchIdx < 0 || m.searchIdx >= len(m.searchMatches) {
+		return
+	}
+	line := m.searchMatches[m.searchIdx].line
+	if line < 0 || line >= len(m.lineMap) {
+		return
+	}
+	blockID := m.lineMap[line]
+	if blockID != "" {
+		m.focusedID = blockID
+	}
+	m.cursorLine = line
+	m.cursorCol = 1
+	m.refreshViewport()
+}
+
 // nextMatch advances to the next search match (wrapping), expands collapsed
-// blocks if needed, scrolls, and refreshes.
+// blocks if needed, syncs focus, scrolls, and refreshes.
 func (m *Model) nextMatch() {
 	if len(m.searchMatches) == 0 {
 		return
 	}
 	m.searchIdx = (m.searchIdx + 1) % len(m.searchMatches)
 	m.expandMatchIfCollapsed()
+	m.syncFocusToSearchMatch()
 	m.scrollToCurrentMatch()
 	m.setViewportContent()
 }
 
 // prevMatch moves to the previous search match (wrapping), expands collapsed
-// blocks if needed, scrolls, and refreshes.
+// blocks if needed, syncs focus, scrolls, and refreshes.
 func (m *Model) prevMatch() {
 	if len(m.searchMatches) == 0 {
 		return
 	}
 	m.searchIdx = (m.searchIdx - 1 + len(m.searchMatches)) % len(m.searchMatches)
 	m.expandMatchIfCollapsed()
+	m.syncFocusToSearchMatch()
 	m.scrollToCurrentMatch()
 	m.setViewportContent()
 }
