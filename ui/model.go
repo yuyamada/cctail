@@ -537,6 +537,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			next := m.cursorLine + 1
 			if next <= hi {
 				m.cursorLine = next
+				m.setViewportContent()
 			} else {
 				// Cross into the next block.
 				order := m.blockOrder()
@@ -548,12 +549,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						break
 					}
 				}
+				// Rebuild content so the focus border moves to the new block.
+				m.refreshViewport()
 			}
 			// Scroll viewport down if cursor went off-screen
 			if m.cursorLine >= m.viewport.YOffset+m.viewport.Height {
 				m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
 			}
-			m.setViewportContent()
 			return m, nil
 		case m.textMode && (msg.String() == "k" || msg.Type == tea.KeyUp):
 			// Text mode: move cursor up, crossing into the previous block if needed.
@@ -561,6 +563,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			prev := m.cursorLine - 1
 			if prev >= lo {
 				m.cursorLine = prev
+				m.setViewportContent()
 			} else {
 				// Cross into the previous block.
 				order := m.blockOrder()
@@ -572,12 +575,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						break
 					}
 				}
+				// Rebuild content so the focus border moves to the new block.
+				m.refreshViewport()
 			}
 			// Scroll viewport up if cursor went off-screen
 			if m.cursorLine < m.viewport.YOffset {
 				m.viewport.SetYOffset(m.cursorLine)
 			}
-			m.setViewportContent()
 			// Lazy loading: load more history when reaching the top.
 			m.maybeLoadMore()
 			return m, nil
