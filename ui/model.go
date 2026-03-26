@@ -741,10 +741,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				lo, hi := m.blockLineRange(m.focusedID)
 				if hi < newOffset {
 					// Focused block scrolled off above — move focus to first visible block.
-					m.clampFocusToViewport()
+					m.clampFocusToViewport(false)
 				} else if lo >= newOffset+m.viewport.Height {
 					// Focused block scrolled off below — move focus to last visible block.
-					m.clampFocusToViewport()
+					m.clampFocusToViewport(true)
 				}
 			}
 			m.setViewportContent()
@@ -794,8 +794,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Clamp focused block into visible area.
 			if m.focusedID != "" {
 				lo, hi := m.blockLineRange(m.focusedID)
-				if hi < newOffset || lo >= newOffset+m.viewport.Height {
-					m.clampFocusToViewport()
+				if hi < newOffset {
+					// Focused block scrolled off above — move focus to first visible block.
+					m.clampFocusToViewport(false)
+				} else if lo >= newOffset+m.viewport.Height {
+					// Focused block scrolled off below — move focus to last visible block.
+					m.clampFocusToViewport(true)
 				}
 			}
 			m.setViewportContent()
@@ -1513,21 +1517,29 @@ func (m *Model) scrollToBlock(id string) {
 	}
 }
 
-// clampFocusToViewport moves the focused block to the first visible block in the
-// current viewport. Used when arrow-key scrolling moves the viewport away from the
-// focused block.
-func (m *Model) clampFocusToViewport() {
+// clampFocusToViewport moves the focused block to a visible block in the viewport.
+// When preferLast is true, it picks the last visible block (used when the focused
+// block scrolled off below); otherwise it picks the first visible block.
+func (m *Model) clampFocusToViewport(preferLast bool) {
 	top := m.viewport.YOffset
 	bottom := top + m.viewport.Height - 1
-	// Find the first block whose lines overlap the visible range.
+	var found string
 	for _, id := range m.blockOrder() {
 		lo, hi := m.blockLineRange(id)
 		if hi >= top && lo <= bottom {
-			m.focusedID = id
-			m.moveCursorToBlock(id)
-			m.refreshViewport()
-			return
+			if !preferLast {
+				m.focusedID = id
+				m.moveCursorToBlock(id)
+				m.refreshViewport()
+				return
+			}
+			found = id
 		}
+	}
+	if found != "" {
+		m.focusedID = found
+		m.moveCursorToBlock(found)
+		m.refreshViewport()
 	}
 }
 
