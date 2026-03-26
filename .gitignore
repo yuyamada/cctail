@@ -2,3 +2,5 @@ cctail
 .serena/
 .worktrees/
 .env.review
+.claude/settings.local.json
+.claude/tasks/

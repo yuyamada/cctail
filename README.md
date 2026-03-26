@@ -25,11 +25,20 @@ Run cctail in a side pane while Claude Code is active to see the full conversati
 
 ## Install
 
+### Homebrew
+
+```bash
+brew tap yuyamada/tap
+brew install cctail
+```
+
+### Go
+
 ```bash
 go install github.com/yuyamada/cctail@latest
 ```
 
-Or build from source:
+### Build from source
 
 ```bash
 git clone https://github.com/yuyamada/cctail
