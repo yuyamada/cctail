@@ -588,7 +588,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.followMode = true
 			}
 			m.viewport.SetYOffset(newOffset)
-			m.setViewportContent()
+			// Clamp cursor into visible area.
+			if m.cursorLine < newOffset {
+				m.cursorLine = newOffset
+				m.focusedID = m.lineMap[m.cursorLine]
+				m.refreshViewport()
+			} else {
+				m.setViewportContent()
+			}
 			return m, nil
 		case m.textMode && msg.String() == "k":
 			// Text mode: move cursor up, crossing into the previous block if needed.
@@ -633,7 +640,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				newOffset = 0
 			}
 			m.viewport.SetYOffset(newOffset)
-			m.setViewportContent()
+			// Clamp cursor into visible area.
+			bottom := newOffset + m.viewport.Height - 1
+			if m.cursorLine > bottom {
+				m.cursorLine = bottom
+				if m.cursorLine >= 0 && m.cursorLine < len(m.lineMap) {
+					m.focusedID = m.lineMap[m.cursorLine]
+				}
+				m.refreshViewport()
+			} else {
+				m.setViewportContent()
+			}
 			m.maybeLoadMore()
 			return m, nil
 		case m.textMode && (msg.String() == "l" || msg.Type == tea.KeyRight):
@@ -692,6 +709,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.followMode = false
 			}
 			m.viewport.SetYOffset(newOffset)
+			// Clamp focused block into visible area.
+			if m.focusedID != "" {
+				lo, hi := m.blockLineRange(m.focusedID)
+				if hi < newOffset {
+					// Focused block scrolled off above — move focus to first visible block.
+					m.clampFocusToViewport()
+				} else if lo >= newOffset+m.viewport.Height {
+					// Focused block scrolled off below — move focus to last visible block.
+					m.clampFocusToViewport()
+				}
+			}
 			m.setViewportContent()
 			return m, nil
 		case msg.String() == "k":
@@ -736,6 +764,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				newOffset = 0
 			}
 			m.viewport.SetYOffset(newOffset)
+			// Clamp focused block into visible area.
+			if m.focusedID != "" {
+				lo, hi := m.blockLineRange(m.focusedID)
+				if hi < newOffset || lo >= newOffset+m.viewport.Height {
+					m.clampFocusToViewport()
+				}
+			}
 			m.setViewportContent()
 			m.maybeLoadMore()
 			return m, nil
@@ -1428,6 +1463,24 @@ func (m *Model) scrollToBlock(id string) {
 			if i < m.viewport.YOffset || i >= m.viewport.YOffset+m.viewport.Height {
 				m.viewport.SetYOffset(i)
 			}
+			return
+		}
+	}
+}
+
+// clampFocusToViewport moves the focused block to the first visible block in the
+// current viewport. Used when arrow-key scrolling moves the viewport away from the
+// focused block.
+func (m *Model) clampFocusToViewport() {
+	top := m.viewport.YOffset
+	bottom := top + m.viewport.Height - 1
+	// Find the first block whose lines overlap the visible range.
+	for _, id := range m.blockOrder() {
+		lo, hi := m.blockLineRange(id)
+		if hi >= top && lo <= bottom {
+			m.focusedID = id
+			m.moveCursorToBlock(id)
+			m.refreshViewport()
 			return
 		}
 	}

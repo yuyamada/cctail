@@ -580,7 +580,7 @@ func TestSearchModeGlobalKeysPassthrough(t *testing.T) {
 	}
 }
 
-func TestArrowDownScrollsViewportWithoutMovingFocus(t *testing.T) {
+func TestArrowDownScrollsViewport(t *testing.T) {
 	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
 	// Add enough content to make viewport scrollable.
 	m.AddMessage(makeMsg(session.RoleAssistant, strings.Repeat("line\n", 50)))
@@ -591,17 +591,17 @@ func TestArrowDownScrollsViewportWithoutMovingFocus(t *testing.T) {
 	focusBefore := m.FocusedID()
 	offsetBefore := m.ViewportYOffset()
 
-	// Arrow down should scroll viewport, not change focus.
+	// Arrow down scrolls viewport; focus stays if block is still visible.
 	m = sendArrowDown(m)
 	if m.FocusedID() != focusBefore {
-		t.Errorf("arrow down should not change focus: got %q, want %q", m.FocusedID(), focusBefore)
+		t.Errorf("arrow down should keep focus when block is visible: got %q, want %q", m.FocusedID(), focusBefore)
 	}
 	if m.ViewportYOffset() <= offsetBefore {
 		t.Errorf("arrow down should scroll viewport down: offset %d should be > %d", m.ViewportYOffset(), offsetBefore)
 	}
 }
 
-func TestArrowUpScrollsViewportWithoutMovingFocus(t *testing.T) {
+func TestArrowUpScrollsViewport(t *testing.T) {
 	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
 	m.AddMessage(makeMsg(session.RoleAssistant, strings.Repeat("line\n", 50)))
 
@@ -612,13 +612,38 @@ func TestArrowUpScrollsViewportWithoutMovingFocus(t *testing.T) {
 
 	offsetBefore := m.ViewportYOffset()
 
-	// Arrow up should scroll viewport without changing focus.
+	// Arrow up scrolls viewport; focus stays if block is still visible.
 	m = sendArrowUp(m)
 	if m.FocusedID() != focusBefore {
-		t.Errorf("arrow up should not change focus: got %q, want %q", m.FocusedID(), focusBefore)
+		t.Errorf("arrow up should keep focus when block is visible: got %q, want %q", m.FocusedID(), focusBefore)
 	}
 	if m.ViewportYOffset() >= offsetBefore {
 		t.Errorf("arrow up should scroll viewport up: offset %d should be < %d", m.ViewportYOffset(), offsetBefore)
+	}
+}
+
+func TestArrowDownClampsFocusWhenBlockScrollsOff(t *testing.T) {
+	m := ui.NewModel(ui.Config{Width: 80, Height: 4})
+	// First message: short (1 line) — will be focused and then scrolled off.
+	m.AddMessage(session.Message{UUID: "m1", Role: session.RoleAssistant, Blocks: []session.Block{session.TextBlock{Text: "first"}}})
+	// Second message: tall enough to fill viewport after scroll.
+	m.AddMessage(session.Message{UUID: "m2", Role: session.RoleUser, Blocks: []session.Block{session.TextBlock{Text: strings.Repeat("line\n", 20)}}})
+
+	// Focus first block.
+	m = sendKey(m, "j")
+	if m.FocusedID() == "" {
+		t.Fatal("should have focus after j")
+	}
+	firstFocus := m.FocusedID()
+
+	// Scroll down repeatedly until the first block is off-screen.
+	for i := 0; i < 10; i++ {
+		m = sendArrowDown(m)
+	}
+
+	// Focus should have moved away from the first block.
+	if m.FocusedID() == firstFocus {
+		t.Error("focus should clamp to a visible block when the original block scrolls off-screen")
 	}
 }
 
