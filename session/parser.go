@@ -315,7 +315,7 @@ func ParseAllFromPath(path string) ([]Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer f.Close() //nolint:errcheck
 	msgs, _, err := ParseAll(f)
 	return msgs, err
 }
