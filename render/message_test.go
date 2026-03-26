@@ -345,3 +345,22 @@ func TestMessage_CommandBlock(t *testing.T) {
 		t.Errorf("Message with CommandBlock should contain command name: %q", out)
 	}
 }
+
+func TestTokenUsageLine(t *testing.T) {
+	usage := session.Usage{InputTokens: 1234, OutputTokens: 567}
+	out := render.TokenUsageLine(usage)
+	if !strings.Contains(out, "in:1.2k") {
+		t.Errorf("expected in:1.2k, got %q", out)
+	}
+	if !strings.Contains(out, "out:567") {
+		t.Errorf("expected out:567, got %q", out)
+	}
+}
+
+func TestTokenUsageLineZero(t *testing.T) {
+	usage := session.Usage{}
+	out := render.TokenUsageLine(usage)
+	if out != "" {
+		t.Errorf("expected empty string for zero usage, got %q", out)
+	}
+}
