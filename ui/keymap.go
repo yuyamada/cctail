@@ -22,8 +22,8 @@ type KeyMap struct {
 // DefaultKeyMap returns the standard key bindings.
 func DefaultKeyMap() KeyMap {
 	return KeyMap{
-		ScrollDown:  key.NewBinding(key.WithKeys("j", "down")),
-		ScrollUp:    key.NewBinding(key.WithKeys("k", "up")),
+		ScrollDown:  key.NewBinding(key.WithKeys("j")),
+		ScrollUp:    key.NewBinding(key.WithKeys("k")),
 		Top:         key.NewBinding(key.WithKeys("g")),
 		Bottom:      key.NewBinding(key.WithKeys("G")),
 		FocusNext:   key.NewBinding(key.WithKeys("J")),

@@ -40,7 +40,6 @@ const (
 	VisualBlock                   // rectangular/block (ctrl-v)
 )
 
-
 // NewLineMsg carries a newly parsed message from the watcher.
 type NewLineMsg struct {
 	Message        session.Message
@@ -75,25 +74,25 @@ type Config struct {
 
 // Model is the Bubble Tea model for the main viewport.
 type Model struct {
-	cfg           Config
-	messages      []session.Message
-	content       string // cached rendered viewport content (no cursor markup)
-	lineMap       []string
+	cfg             Config
+	messages        []session.Message
+	content         string // cached rendered viewport content (no cursor markup)
+	lineMap         []string
 	expandedTools   map[string]bool
 	fullExpandTools map[string]bool   // tools showing all output (no line limit)
 	toolRenderCache map[string]string // key: toolID+":"+expanded+":"+resultStatus+":"+width
-	focusedID     string // block ID of keyboard-focused block; "" = no focus
-	followMode    bool
-	statusLabel   string
-	viewport      viewport.Model
-	keys          KeyMap
-	width         int
-	height        int
+	focusedID       string            // block ID of keyboard-focused block; "" = no focus
+	followMode      bool
+	statusLabel     string
+	viewport        viewport.Model
+	keys            KeyMap
+	width           int
+	height          int
 	switchSession   bool
 	nextSessionPath string // non-empty when [ or ] was pressed; path to load next
-	cursorLine int // absolute line index into lineMap / content lines
-	cursorCol  int // visual column index within the cursor line
-	textMode   bool // true = text cursor visible inside expanded block; false = block navigation
+	cursorLine      int    // absolute line index into lineMap / content lines
+	cursorCol       int    // visual column index within the cursor line
+	textMode        bool   // true = text cursor visible inside expanded block; false = block navigation
 
 	// Search state
 	searchMode    bool          // true while user is typing the / query
@@ -126,7 +125,7 @@ type Model struct {
 	// Key-repeat throttle: track when the last arrow key was processed so
 	// we can discard events that arrive faster than keyRepeatThreshold.
 	lastArrowTime time.Time
-	lastArrowDir  string // "up" or "down"
+	lastArrowDir  string // "up" or "down"; used only for arrow key throttling (not j/k)
 
 	// Visual selection mode (vim-style v / V / ctrl-v).
 	visualMode      VisualMode
@@ -179,6 +178,12 @@ func (m Model) FocusedID() string { return m.focusedID }
 
 // TextMode reports whether the model is in text-cursor mode (true) or block-navigation mode (false).
 func (m Model) TextMode() bool { return m.textMode }
+
+// ViewportYOffset returns the current viewport Y offset (top visible line).
+func (m Model) ViewportYOffset() int { return m.viewport.YOffset }
+
+// CursorLine returns the absolute line index of the text cursor.
+func (m Model) CursorLine() int { return m.cursorLine }
 
 // SwitchSession reports whether the model quit via the 's' key (session switch).
 func (m Model) SwitchSession() bool { return m.switchSession }
@@ -563,7 +568,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.moveCursorToBlock(m.focusedID)
 			m.setViewportContent()
 			return m, nil
-		case m.textMode && (msg.String() == "j" || msg.Type == tea.KeyDown):
+		case m.textMode && msg.String() == "j":
 			// Text mode: move cursor down, crossing into the next block if needed.
 			_, hi := m.blockLineRange(m.focusedID)
 			next := m.cursorLine + 1
@@ -589,7 +594,37 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
 			}
 			return m, nil
-		case m.textMode && (msg.String() == "k" || msg.Type == tea.KeyUp):
+		case m.textMode && msg.Type == tea.KeyDown:
+			// Text mode: scroll viewport down by 1 line without moving cursor.
+			now := time.Now()
+			if m.lastArrowDir == "down" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
+				return m, nil
+			}
+			m.lastArrowDir = "down"
+			m.lastArrowTime = now
+
+			maxOffset := len(m.lineMap) - m.viewport.Height
+			if maxOffset < 0 {
+				maxOffset = 0
+			}
+			newOffset := m.viewport.YOffset + 1
+			if newOffset > maxOffset {
+				newOffset = maxOffset
+			}
+			if newOffset >= maxOffset {
+				m.followMode = true
+			}
+			m.viewport.SetYOffset(newOffset)
+			// Clamp cursor into visible area.
+			if m.cursorLine < newOffset {
+				m.cursorLine = newOffset
+				m.focusedID = m.lineMap[m.cursorLine]
+				m.refreshViewport()
+			} else {
+				m.setViewportContent()
+			}
+			return m, nil
+		case m.textMode && msg.String() == "k":
 			// Text mode: move cursor up, crossing into the previous block if needed.
 			lo, _ := m.blockLineRange(m.focusedID)
 			prev := m.cursorLine - 1
@@ -617,6 +652,34 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Lazy loading: load more history when reaching the top.
 			m.maybeLoadMore()
 			return m, nil
+		case m.textMode && msg.Type == tea.KeyUp:
+			// Text mode: scroll viewport up by 1 line without moving cursor.
+			m.followMode = false
+			now := time.Now()
+			if m.lastArrowDir == "up" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
+				return m, nil
+			}
+			m.lastArrowDir = "up"
+			m.lastArrowTime = now
+
+			newOffset := m.viewport.YOffset - 1
+			if newOffset < 0 {
+				newOffset = 0
+			}
+			m.viewport.SetYOffset(newOffset)
+			// Clamp cursor into visible area.
+			bottom := newOffset + m.viewport.Height - 1
+			if m.cursorLine > bottom {
+				m.cursorLine = bottom
+				if m.cursorLine >= 0 && m.cursorLine < len(m.lineMap) {
+					m.focusedID = m.lineMap[m.cursorLine]
+				}
+				m.refreshViewport()
+			} else {
+				m.setViewportContent()
+			}
+			m.maybeLoadMore()
+			return m, nil
 		case m.textMode && (msg.String() == "l" || msg.Type == tea.KeyRight):
 			m.cursorCol++
 			m.setViewportContent()
@@ -627,17 +690,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.setViewportContent()
 			return m, nil
-		case msg.String() == "j" || msg.Type == tea.KeyDown:
+		case msg.String() == "j":
 			// Block mode: move to next block.
-			// Drain key-repeat buffer: discard events that arrive faster than
-			// keyRepeatThreshold in the same direction (caused by held-key buffering).
-			now := time.Now()
-			if m.lastArrowDir == "down" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
-				return m, nil
-			}
-			m.lastArrowDir = "down"
-			m.lastArrowTime = now
-
 			ids := m.blockOrder()
 			if len(ids) > 0 {
 				m.followMode = false
@@ -661,17 +715,42 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.scrollToBlock(m.focusedID)
 			}
 			return m, nil
-		case msg.String() == "k" || msg.Type == tea.KeyUp:
-			// Block mode: move to previous block.
-			// Drain key-repeat buffer: discard events that arrive faster than
-			// keyRepeatThreshold in the same direction.
+		case msg.Type == tea.KeyDown:
+			// Block mode: scroll viewport down by 1 line without moving focus.
 			now := time.Now()
-			if m.lastArrowDir == "up" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
+			if m.lastArrowDir == "down" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
 				return m, nil
 			}
-			m.lastArrowDir = "up"
+			m.lastArrowDir = "down"
 			m.lastArrowTime = now
 
+			maxOffset := len(m.lineMap) - m.viewport.Height
+			if maxOffset < 0 {
+				maxOffset = 0
+			}
+			newOffset := m.viewport.YOffset + 1
+			if newOffset >= maxOffset {
+				newOffset = maxOffset
+				m.followMode = true
+			} else {
+				m.followMode = false
+			}
+			m.viewport.SetYOffset(newOffset)
+			// Clamp focused block into visible area.
+			if m.focusedID != "" {
+				lo, hi := m.blockLineRange(m.focusedID)
+				if hi < newOffset {
+					// Focused block scrolled off above — move focus to first visible block.
+					m.clampFocusToViewport()
+				} else if lo >= newOffset+m.viewport.Height {
+					// Focused block scrolled off below — move focus to last visible block.
+					m.clampFocusToViewport()
+				}
+			}
+			m.setViewportContent()
+			return m, nil
+		case msg.String() == "k":
+			// Block mode: move to previous block.
 			m.followMode = false
 			ids := m.blockOrder()
 			if len(ids) > 0 {
@@ -695,6 +774,31 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.scrollToBlock(m.focusedID)
 			}
 			// Lazy loading: load more history when reaching the top.
+			m.maybeLoadMore()
+			return m, nil
+		case msg.Type == tea.KeyUp:
+			// Block mode: scroll viewport up by 1 line without moving focus.
+			now := time.Now()
+			if m.lastArrowDir == "up" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
+				return m, nil
+			}
+			m.lastArrowDir = "up"
+			m.lastArrowTime = now
+
+			m.followMode = false
+			newOffset := m.viewport.YOffset - 1
+			if newOffset < 0 {
+				newOffset = 0
+			}
+			m.viewport.SetYOffset(newOffset)
+			// Clamp focused block into visible area.
+			if m.focusedID != "" {
+				lo, hi := m.blockLineRange(m.focusedID)
+				if hi < newOffset || lo >= newOffset+m.viewport.Height {
+					m.clampFocusToViewport()
+				}
+			}
+			m.setViewportContent()
 			m.maybeLoadMore()
 			return m, nil
 		case key.Matches(msg, m.keys.FocusNext):
@@ -1198,7 +1302,6 @@ func (m *Model) maybeLoadMore() bool {
 	return true
 }
 
-
 // padLines prepends a leading space and pads each line to exactly width visual
 // columns. The leading space mirrors the ▌ column used by applyFocusBorder so
 // all lines share a consistent first-column indicator. rendered must end with "\n".
@@ -1351,7 +1454,6 @@ func focusedIndex(ids []string, current string) int {
 	return -1
 }
 
-
 // blockOrder returns the IDs of all focusable blocks in document order,
 // including text blocks (which use synthetic IDs).
 func (m *Model) blockOrder() []string {
@@ -1388,6 +1490,24 @@ func (m *Model) scrollToBlock(id string) {
 			if i < m.viewport.YOffset || i >= m.viewport.YOffset+m.viewport.Height {
 				m.viewport.SetYOffset(i)
 			}
+			return
+		}
+	}
+}
+
+// clampFocusToViewport moves the focused block to the first visible block in the
+// current viewport. Used when arrow-key scrolling moves the viewport away from the
+// focused block.
+func (m *Model) clampFocusToViewport() {
+	top := m.viewport.YOffset
+	bottom := top + m.viewport.Height - 1
+	// Find the first block whose lines overlap the visible range.
+	for _, id := range m.blockOrder() {
+		lo, hi := m.blockLineRange(id)
+		if hi >= top && lo <= bottom {
+			m.focusedID = id
+			m.moveCursorToBlock(id)
+			m.refreshViewport()
 			return
 		}
 	}
