@@ -1307,6 +1307,21 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 						}
 					}
 				}
+				// "⎿ Result" label after sub-session, at parent level.
+				if b.Result != nil {
+					dimStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+					label := "  " + dimStyle.Render("⎿") + "  " + dimStyle.Render("Result") + "\n"
+					if focusInAgent {
+						label = m.applyFocusBorder(label, parentStyle)
+					} else {
+						label = padLines(label, m.width)
+					}
+					add(label, "")
+				}
+				// Ensure token usage line uses parent color, not child's.
+				if focusInAgent {
+					lastFocusStyle = &parentStyle
+				}
 				continue // skip the normal focus/add below
 			} else {
 				cacheKey := toolCacheKey(b, expanded, fullExpand, m.width)

@@ -559,7 +559,12 @@ func Message(msg session.Message, opts Options) string {
 							sb.WriteString(IndentBlock(childRendered, opts.Depth+1, AgentBorderColor(b)))
 						}
 					}
-				} else {
+					// "⎿ Result" label after sub-session content, at the parent level.
+					if b.Result != nil {
+						label := "  " + styleDim.Render("⎿") + "  " + styleDim.Render("Result") + "\n"
+						sb.WriteString(label)
+					}
+					} else {
 					sb.WriteString(ToolExpanded(b, opts.Width, opts.RootDir, 0))
 					sb.WriteString("\n")
 				}
