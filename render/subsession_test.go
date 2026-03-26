@@ -57,9 +57,11 @@ func TestToolExpandedWithSubSession(t *testing.T) {
 	if !strings.Contains(got, "Found 3 files") {
 		t.Error("expanded Agent should contain sub-session text")
 	}
-	// Should contain indent border
-	if !strings.Contains(got, "│") {
-		t.Error("sub-session content should have indent border")
+	if !strings.Contains(got, "Found 3 files") {
+		t.Error("sub-session content should be present")
+	}
+	if !strings.Contains(got, "▌") {
+		t.Error("sub-session should have dim ▌ nesting marker")
 	}
 }
 
