@@ -541,7 +541,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.moveCursorToBlock(m.focusedID)
 			m.setViewportContent()
 			return m, nil
-		case m.textMode && (msg.String() == "j" || msg.Type == tea.KeyDown):
+		case m.textMode && msg.String() == "j":
 			// Text mode: move cursor down, crossing into the next block if needed.
 			_, hi := m.blockLineRange(m.focusedID)
 			next := m.cursorLine + 1
@@ -567,7 +567,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.viewport.SetYOffset(m.cursorLine - m.viewport.Height + 1)
 			}
 			return m, nil
-		case m.textMode && (msg.String() == "k" || msg.Type == tea.KeyUp):
+		case m.textMode && msg.Type == tea.KeyDown:
+			// Text mode: scroll viewport down by 1 line without moving cursor.
+			maxOffset := len(m.lineMap) - m.viewport.Height
+			if maxOffset < 0 {
+				maxOffset = 0
+			}
+			newOffset := m.viewport.YOffset + 1
+			if newOffset > maxOffset {
+				newOffset = maxOffset
+			}
+			m.viewport.SetYOffset(newOffset)
+			m.setViewportContent()
+			return m, nil
+		case m.textMode && msg.String() == "k":
 			// Text mode: move cursor up, crossing into the previous block if needed.
 			lo, _ := m.blockLineRange(m.focusedID)
 			prev := m.cursorLine - 1
@@ -595,6 +608,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Lazy loading: load more history when reaching the top.
 			m.maybeLoadMore()
 			return m, nil
+		case m.textMode && msg.Type == tea.KeyUp:
+			// Text mode: scroll viewport up by 1 line without moving cursor.
+			newOffset := m.viewport.YOffset - 1
+			if newOffset < 0 {
+				newOffset = 0
+			}
+			m.viewport.SetYOffset(newOffset)
+			m.setViewportContent()
+			m.maybeLoadMore()
+			return m, nil
 		case m.textMode && (msg.String() == "l" || msg.Type == tea.KeyRight):
 			m.cursorCol++
 			m.setViewportContent()
@@ -605,17 +628,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.setViewportContent()
 			return m, nil
-		case msg.String() == "j" || msg.Type == tea.KeyDown:
+		case msg.String() == "j":
 			// Block mode: move to next block.
-			// Drain key-repeat buffer: discard events that arrive faster than
-			// keyRepeatThreshold in the same direction (caused by held-key buffering).
-			now := time.Now()
-			if m.lastArrowDir == "down" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
-				return m, nil
-			}
-			m.lastArrowDir = "down"
-			m.lastArrowTime = now
-
 			ids := m.blockOrder()
 			if len(ids) > 0 {
 				m.followMode = false
@@ -639,17 +653,30 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.scrollToBlock(m.focusedID)
 			}
 			return m, nil
-		case msg.String() == "k" || msg.Type == tea.KeyUp:
-			// Block mode: move to previous block.
-			// Drain key-repeat buffer: discard events that arrive faster than
-			// keyRepeatThreshold in the same direction.
+		case msg.Type == tea.KeyDown:
+			// Block mode: scroll viewport down by 1 line without moving focus.
 			now := time.Now()
-			if m.lastArrowDir == "up" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
+			if m.lastArrowDir == "down" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
 				return m, nil
 			}
-			m.lastArrowDir = "up"
+			m.lastArrowDir = "down"
 			m.lastArrowTime = now
 
+			maxOffset := len(m.lineMap) - m.viewport.Height
+			if maxOffset < 0 {
+				maxOffset = 0
+			}
+			newOffset := m.viewport.YOffset + 1
+			if newOffset > maxOffset {
+				newOffset = maxOffset
+				m.followMode = true
+			} else {
+				m.followMode = false
+			}
+			m.viewport.SetYOffset(newOffset)
+			return m, nil
+		case msg.String() == "k":
+			// Block mode: move to previous block.
 			m.followMode = false
 			ids := m.blockOrder()
 			if len(ids) > 0 {
@@ -673,6 +700,23 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.scrollToBlock(m.focusedID)
 			}
 			// Lazy loading: load more history when reaching the top.
+			m.maybeLoadMore()
+			return m, nil
+		case msg.Type == tea.KeyUp:
+			// Block mode: scroll viewport up by 1 line without moving focus.
+			now := time.Now()
+			if m.lastArrowDir == "up" && now.Sub(m.lastArrowTime) < keyRepeatThreshold {
+				return m, nil
+			}
+			m.lastArrowDir = "up"
+			m.lastArrowTime = now
+
+			m.followMode = false
+			newOffset := m.viewport.YOffset - 1
+			if newOffset < 0 {
+				newOffset = 0
+			}
+			m.viewport.SetYOffset(newOffset)
 			m.maybeLoadMore()
 			return m, nil
 		case key.Matches(msg, m.keys.FocusNext):

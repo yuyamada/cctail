@@ -619,8 +619,8 @@ func TestArrowUpScrollsViewportWithoutMovingFocus(t *testing.T) {
 
 func TestJKeyStillMovesFocusInBlockMode(t *testing.T) {
 	m := ui.NewModel(ui.Config{Width: 80, Height: 24})
-	m.AddMessage(makeMsg(session.RoleAssistant, "first"))
-	m.AddMessage(makeMsg(session.RoleUser, "second"))
+	m.AddMessage(session.Message{UUID: "m1", Role: session.RoleAssistant, Blocks: []session.Block{session.TextBlock{Text: "first"}}})
+	m.AddMessage(session.Message{UUID: "m2", Role: session.RoleUser, Blocks: []session.Block{session.TextBlock{Text: "second"}}})
 
 	m = sendKey(m, "j")
 	first := m.FocusedID()
