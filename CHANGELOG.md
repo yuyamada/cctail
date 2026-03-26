@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.3.0](https://github.com/yuyamada/cctail/compare/v0.2.0...v0.3.0) (2026-03-26)
+
+
+### Features
+
+* link and display sub-agent sessions from parent session view ([c40808c](https://github.com/yuyamada/cctail/commit/c40808cc510545a522c6914b5099431582721e82))
+* make arrow keys scroll viewport instead of moving cursor ([0470513](https://github.com/yuyamada/cctail/commit/0470513d1e07e75511369e25dba36ccc79e4fe61))
+* **render:** add Depth to Options and IndentBlock helper ([ea1e800](https://github.com/yuyamada/cctail/commit/ea1e800f030db75419e1b4cc4e1191c5b6242e20))
+* **render:** add TokenUsageLine for per-turn token display ([756ff9e](https://github.com/yuyamada/cctail/commit/756ff9eb8c966d9740e69bdb8d955f568e23965f))
+* **render:** render sub-agent sessions inline with depth indentation ([617f111](https://github.com/yuyamada/cctail/commit/617f1117a7f5c0be29522241c04f1ba06918e8dc))
+* **session:** add BuildSubAgentIndex for parentToolUseID lookup ([8151e0b](https://github.com/yuyamada/cctail/commit/8151e0bb5fa0cdf4415cdda197af515ddec9d1a0))
+* **session:** add ParseAllFromPath convenience function ([d6b313f](https://github.com/yuyamada/cctail/commit/d6b313f6c5a2b43ed642d3ab7581f60edf6bc732))
+* **session:** add SubSession type and ToolCall.SubSession field ([013ba92](https://github.com/yuyamada/cctail/commit/013ba92176c822a28f39aabf4e8ace87b3d01a14))
+* **session:** merge continuation entries and show context tokens ([a11c4ee](https://github.com/yuyamada/cctail/commit/a11c4eebc7a1ceb40e853a2a90fd1491e7f85dc4))
+* **ui:** add per-turn token usage display with continuation merging ([ce4c04c](https://github.com/yuyamada/cctail/commit/ce4c04c5fde455117eb036a806b25b02257cb116))
+* **ui:** add ViewportYOffset and CursorLine accessors for testing ([813c182](https://github.com/yuyamada/cctail/commit/813c1820f0339340cff80f1c5b31af702226598c))
+* **ui:** allow text-mode cursor to cross block boundaries ([145c012](https://github.com/yuyamada/cctail/commit/145c0121e048797502814b8519228bb169c00298))
+* **ui:** allow text-mode cursor to cross block boundaries ([1be6137](https://github.com/yuyamada/cctail/commit/1be6137ba9db0b65f16e3ba5819f9a1627eee4f7)), closes [#110](https://github.com/yuyamada/cctail/issues/110)
+* **ui:** clamp cursor/focus to viewport on arrow key scroll ([d381256](https://github.com/yuyamada/cctail/commit/d3812560df9ec05a4fc3f9c160ab5f156e5b18c9))
+* **ui:** display per-turn token usage after assistant messages ([95b19b9](https://github.com/yuyamada/cctail/commit/95b19b99e466e7c2e6505466168809e00137728f))
+* **ui:** include sub-session blocks in blockOrder for J/K navigation ([5ce578d](https://github.com/yuyamada/cctail/commit/5ce578d6b57c1044e4d4567b09e92bd7a5829f7a))
+* **ui:** make arrow keys scroll viewport instead of moving cursor ([23e5f7f](https://github.com/yuyamada/cctail/commit/23e5f7f76e9c48c89fd9f2d3f5ee96788edc5b08)), closes [#115](https://github.com/yuyamada/cctail/issues/115)
+* **ui:** unify session list color scheme with main view ([55f2841](https://github.com/yuyamada/cctail/commit/55f2841949fb44ab48228eac4d1051f9f25d8404))
+* **ui:** unify session list colors with main view palette ([6b70056](https://github.com/yuyamada/cctail/commit/6b700568316a2b556368bf9f42547e07ea61ac5d)), closes [#116](https://github.com/yuyamada/cctail/issues/116)
+* **ui:** wire sub-agent index, lazy-load on expand, render sub-sessions ([21d05e5](https://github.com/yuyamada/cctail/commit/21d05e565286ab7c7e092c034444f6a04c29acfd))
+* wire sub-agent index building into session load flow ([f463a71](https://github.com/yuyamada/cctail/commit/f463a716a50f73c8dafc012554475d9f698b154b))
+
+
+### Bug Fixes
+
+* **lint:** add errcheck nolint annotations to defer f.Close() ([da59837](https://github.com/yuyamada/cctail/commit/da59837081396af3e4cf0498301a0195e89a6051))
+* **session:** use subagents/ directory for sub-agent session linking ([a6df3fb](https://github.com/yuyamada/cctail/commit/a6df3fb0dd2de6c15a0f324689171de921ee6974))
+* **session:** use subagents/ directory for sub-agent session linking ([c8f88a9](https://github.com/yuyamada/cctail/commit/c8f88a9afecd746e13bf2c0b7e7d5805b6a6d46b))
+* **ui:** address review issues in arrow key viewport scroll ([3522d86](https://github.com/yuyamada/cctail/commit/3522d8642e50cb19c613a0630beeee78c5f4d1c9))
+* **ui:** clamp cursor to last visible block when scrolling up ([c1143ed](https://github.com/yuyamada/cctail/commit/c1143ed5c0f3f25a21ca7952e24c8c47ea1cd07f))
+* **ui:** clamp cursor to last visible block when scrolling up ([0a61512](https://github.com/yuyamada/cctail/commit/0a615121fd18f9d3b0870062b8fc05895ed72f9e)), closes [#124](https://github.com/yuyamada/cctail/issues/124)
+* **ui:** improve focus border visibility and token usage line ([6c7b92c](https://github.com/yuyamada/cctail/commit/6c7b92c88a75a6e1bac5414ed51bb581100ebbcd))
+* **ui:** inherit focus border color on token usage line ([26ce5dd](https://github.com/yuyamada/cctail/commit/26ce5dd2cab05d556f9ae008bcbb9955ed416ce1))
+* **ui:** refine sub-agent session inline expand UX ([23f0a1a](https://github.com/yuyamada/cctail/commit/23f0a1a4824f496f70273e34e2b286e4b62e98d0))
+* **ui:** refine sub-session UX — parent ▌ highlight, cursor offset, live tail ([c186345](https://github.com/yuyamada/cctail/commit/c18634519f4ca7aa399599e11d7b98a7b238cbac))
+* **ui:** refresh focus border when text-mode cursor crosses blocks ([bcb3e37](https://github.com/yuyamada/cctail/commit/bcb3e376b3406691261e0bac9f2920b8286818eb))
+* **ui:** result label, token color, cursor offset, remove duplicate result ([137b969](https://github.com/yuyamada/cctail/commit/137b96946b3d311feaf976c1393ca1297f0c4d47))
+* **ui:** scroll to bottom on startup when followMode is active ([98a1e95](https://github.com/yuyamada/cctail/commit/98a1e95d9ec3ec466059a928e9811a8c59abefbb))
+* **ui:** scroll to bottom on startup when followMode is active ([89b1220](https://github.com/yuyamada/cctail/commit/89b122086d4791586bf6c42b17ff11b9f1737d4f))
+* **ui:** search cursor reset and improve match highlight visibility ([6a73bbc](https://github.com/yuyamada/cctail/commit/6a73bbcdb42d11a9f6e47b25822f2358368d558c))
+* **ui:** search cursor sync, per-occurrence navigation, and key passthrough ([11f3dd2](https://github.com/yuyamada/cctail/commit/11f3dd2bf46c84e358fa875815e952928cce5894)), closes [#114](https://github.com/yuyamada/cctail/issues/114)
+* **ui:** show sub-session header only (no duplicate result) and per-block lineMap ([0e1eca4](https://github.com/yuyamada/cctail/commit/0e1eca47593da2795a722143d3241af70323a71f))
+* **ui:** use gray color for focus border on text and command blocks ([c7c2048](https://github.com/yuyamada/cctail/commit/c7c2048972e04bc84d9a37c1146b0ed3e50b96fd))
+
 ## [0.2.0](https://github.com/yuyamada/cctail/compare/v0.1.0...v0.2.0) (2026-03-24)
 
 
