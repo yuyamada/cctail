@@ -431,12 +431,15 @@ func AssistantText(text string, width int) string {
 }
 
 // TokenUsageLine renders a dim token usage summary for an assistant turn.
+// "in:" shows the full context size (input + cache_read + cache_creation)
+// because Claude Code uses prompt caching for nearly all input.
 // Returns "" when both counts are zero.
 func TokenUsageLine(u session.Usage) string {
-	if u.InputTokens == 0 && u.OutputTokens == 0 {
+	ctx := u.ContextTokens()
+	if ctx == 0 && u.OutputTokens == 0 {
 		return ""
 	}
-	text := fmt.Sprintf("  in:%s out:%s", fmtK(u.InputTokens), fmtK(u.OutputTokens))
+	text := fmt.Sprintf("  in:%s out:%s", fmtK(ctx), fmtK(u.OutputTokens))
 	return styleDim.Render(text)
 }
 

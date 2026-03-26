@@ -43,7 +43,8 @@ const (
 
 // NewLineMsg carries a newly parsed message from the watcher.
 type NewLineMsg struct {
-	Message session.Message
+	Message        session.Message
+	IsContinuation bool // true = merge into previous assistant message
 }
 
 // ToolResultMsg signals that an in-flight ToolCall has received its result.
@@ -225,6 +226,21 @@ func (m *Model) AddMessage(msg session.Message) {
 	m.setViewportContent()
 }
 
+// MergeIntoLast merges a continuation assistant message into the last message.
+// It updates the data model and does a full viewport refresh since the last
+// message's rendered block layout has changed.
+func (m *Model) MergeIntoLast(msg session.Message) {
+	if len(m.messages) == 0 {
+		m.AddMessage(msg)
+		return
+	}
+	last := &m.messages[len(m.messages)-1]
+	last.Blocks = append(last.Blocks, msg.Blocks...)
+	// Last-entry-wins: output_tokens is cumulative within a request.
+	last.Usage = msg.Usage
+	m.refreshViewport()
+}
+
 func (m Model) Init() tea.Cmd { return nil }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -253,7 +269,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case NewLineMsg:
-		m.AddMessage(msg.Message)
+		if msg.IsContinuation {
+			m.MergeIntoLast(msg.Message)
+		} else {
+			m.AddMessage(msg.Message)
+		}
 		if m.followMode {
 			m.viewport.GotoBottom()
 		}
@@ -313,7 +333,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.splitPane == nil {
 			return m, nil
 		}
-		m.splitPane.AddMessage(msg.Message)
+		if msg.IsContinuation {
+			m.splitPane.MergeIntoLast(msg.Message)
+		} else {
+			m.splitPane.AddMessage(msg.Message)
+		}
 		if m.splitPane.followMode {
 			m.splitPane.viewport.GotoBottom()
 		}
@@ -1534,10 +1558,10 @@ func copyToClipboard(text string) error {
 // renderStats builds the stats overlay showing token usage and tool call counts.
 func (m *Model) renderStats() string {
 	// Aggregate token usage across all messages.
-	var totalIn, totalOut, totalCacheCreate, totalCacheRead int
+	var totalContext, totalOut, totalCacheCreate, totalCacheRead int
 	var firstTs, lastTs time.Time
 	for _, msg := range m.messages {
-		totalIn += msg.Usage.InputTokens
+		totalContext += msg.Usage.ContextTokens()
 		totalOut += msg.Usage.OutputTokens
 		totalCacheCreate += msg.Usage.CacheCreationTokens
 		totalCacheRead += msg.Usage.CacheReadTokens
@@ -1593,9 +1617,9 @@ func (m *Model) renderStats() string {
 	}
 
 	// Cost estimate using approximate Claude pricing (per million tokens).
-	// Input: $3/M, Output: $15/M, Cache write: $3.75/M, Cache read: $0.30/M
-	estimatedCost := float64(totalIn)*3.0/1e6 +
-		float64(totalOut)*15.0/1e6 +
+	// Input (non-cached): $3/M, Output: $15/M, Cache write: $3.75/M, Cache read: $0.30/M
+	// totalContext already includes cache tokens, so use per-message raw fields for cost.
+	estimatedCost := float64(totalOut)*15.0/1e6 +
 		float64(totalCacheCreate)*3.75/1e6 +
 		float64(totalCacheRead)*0.30/1e6
 
@@ -1627,7 +1651,7 @@ func (m *Model) renderStats() string {
 	}
 
 	sb.WriteString(header.Render("  Token Usage") + "\n")
-	fmt.Fprintf(&sb, "  Input:          %s\n", bold.Render(fmtK(totalIn)))
+	fmt.Fprintf(&sb, "  Context:        %s\n", bold.Render(fmtK(totalContext)))
 	fmt.Fprintf(&sb, "  Output:         %s\n", bold.Render(fmtK(totalOut)))
 	if totalCacheCreate > 0 {
 		fmt.Fprintf(&sb, "  Cache written:  %s\n", dim.Render(fmtK(totalCacheCreate)))

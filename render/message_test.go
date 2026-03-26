@@ -347,10 +347,12 @@ func TestMessage_CommandBlock(t *testing.T) {
 }
 
 func TestTokenUsageLine(t *testing.T) {
-	usage := session.Usage{InputTokens: 1234, OutputTokens: 567}
+	// in: shows ContextTokens() = InputTokens + CacheReadTokens + CacheCreationTokens
+	usage := session.Usage{InputTokens: 3, OutputTokens: 567, CacheReadTokens: 20000, CacheCreationTokens: 1231}
 	out := render.TokenUsageLine(usage)
-	if !strings.Contains(out, "in:1.2k") {
-		t.Errorf("expected in:1.2k, got %q", out)
+	// 3 + 20000 + 1231 = 21234 → "21.2k"
+	if !strings.Contains(out, "in:21.2k") {
+		t.Errorf("expected in:21.2k (context tokens), got %q", out)
 	}
 	if !strings.Contains(out, "out:567") {
 		t.Errorf("expected out:567, got %q", out)

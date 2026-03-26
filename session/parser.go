@@ -15,10 +15,11 @@ var reCommandName = regexp.MustCompile(`<command-name>(.+?)</command-name>`)
 
 // rawEntry is the top-level JSONL line structure.
 type rawEntry struct {
-	Type      string     `json:"type"`
-	UUID      string     `json:"uuid"`
-	Timestamp time.Time  `json:"timestamp"`
-	Message   rawMessage `json:"message"`
+	Type       string     `json:"type"`
+	UUID       string     `json:"uuid"`
+	ParentUUID string     `json:"parentUuid"`
+	Timestamp  time.Time  `json:"timestamp"`
+	Message    rawMessage `json:"message"`
 }
 
 type rawMessage struct {
@@ -46,12 +47,15 @@ type rawBlock struct {
 
 // Parser incrementally parses JSONL lines and maintains ToolUse/ToolResult pairing state.
 type Parser struct {
-	pendingTools         map[string]*ToolCall // keyed by tool_use_id
-	lastUpdatedTool      *ToolCall
-	skillCount           int
-	interruptCount       int
-	commandCount         int
+	pendingTools          map[string]*ToolCall // keyed by tool_use_id
+	lastUpdatedTool       *ToolCall
+	skillCount            int
+	interruptCount        int
+	commandCount          int
 	pendingInterruptBlock *InterruptBlock
+	lastEntryUUID         string // UUID of the last parsed entry
+	lastEntryType         string // "user", "assistant", etc.
+	isContinuation        bool   // true when the latest ParseLine is a continuation of the previous assistant
 }
 
 // NewParser creates a new Parser.
@@ -89,7 +93,16 @@ func ParseAll(r io.Reader) ([]Message, *Parser, error) {
 			}
 		}
 		if !isToolResult {
-			messages = append(messages, msg)
+			// Merge consecutive assistant entries that form a single turn.
+			if p.isContinuation && len(messages) > 0 {
+				prev := &messages[len(messages)-1]
+				prev.Blocks = append(prev.Blocks, msg.Blocks...)
+				// Usage is last-entry-wins: output_tokens is cumulative within
+				// a request, so the last entry has the correct total.
+				prev.Usage = msg.Usage
+			} else {
+				messages = append(messages, msg)
+			}
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -122,6 +135,12 @@ func (p *Parser) parseLine(line []byte) (msg Message, isToolResult bool, err err
 	msg.UUID = entry.UUID
 	msg.Timestamp = entry.Timestamp
 
+	// Detect continuation: an assistant entry whose parent is the previous
+	// assistant entry belongs to the same turn and should be merged.
+	p.isContinuation = entry.Type == "assistant" &&
+		p.lastEntryType == "assistant" &&
+		entry.ParentUUID == p.lastEntryUUID
+
 	switch entry.Type {
 	case "user":
 		msg.Role = RoleUser
@@ -130,6 +149,10 @@ func (p *Parser) parseLine(line []byte) (msg Message, isToolResult bool, err err
 	default:
 		return msg, true, nil // unknown type (progress, system, etc.): skip silently
 	}
+
+	// Track for next continuation check.
+	p.lastEntryUUID = entry.UUID
+	p.lastEntryType = entry.Type
 
 	if entry.Type == "assistant" {
 		msg.Usage = Usage(entry.Message.Usage)
@@ -248,6 +271,13 @@ func (p *Parser) ParseLine(line []byte) (Message, bool, error) {
 	p.lastUpdatedTool = nil
 	p.pendingInterruptBlock = nil
 	return p.parseLine(line)
+}
+
+// IsContinuation reports whether the last ParseLine call produced a message
+// that is a continuation of the previous assistant turn (same turn, separate
+// JSONL entry). The caller should merge it into the existing message.
+func (p *Parser) IsContinuation() bool {
+	return p.isContinuation
 }
 
 // LastUpdatedTool returns the most recently updated ToolCall after a ParseLine
