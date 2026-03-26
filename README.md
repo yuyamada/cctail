@@ -7,12 +7,21 @@ Run cctail in a side pane while Claude Code is active to see the full conversati
 ## Features
 
 - **Live tail** — follows new messages as Claude Code writes them
-- **Collapsible tool calls** — click any tool call to expand/collapse its output
+- **Collapsible tool calls** — click or keyboard-navigate to expand/collapse tool output
+- **Search & filter** — press `/` to search; prefix filters like `tool:` and `error:`
+- **Split view** — press `S` to compare two sessions side-by-side
+- **Statistics overlay** — press `i` to see token usage, cost estimates, and session duration
+- **Visual selection** — vim-style `v`/`V`/`Ctrl+V` selection with `y` to copy
+- **Block focus navigation** — `J`/`K` to jump between blocks, `o` for text mode
+- **Session navigation** — `[`/`]` to cycle through discovered sessions
+- **Message filtering** — `1`–`5` to filter by All, User, Assistant, Tools, or Errors
 - **Skill blocks** — skill injections shown as expandable blocks
-- **Interrupt notices** — `⎿ Interrupted` shown inline when a request was interrupted
-- **Markdown rendering** — headers, bold, italic, inline code, fenced code blocks
+- **Interrupt notices** — interrupted requests shown inline as toggleable blocks
+- **Markdown rendering** — headers, bold, italic, inline code, fenced code blocks with syntax highlighting, and tables
+- **Word diff** — visual highlighting of changes in Edit/Write tool outputs
 - **Word wrap** — long lines (including CJK text) wrap at terminal width
-- **Session picker** — press `s` to switch to a different session
+- **MCP tool support** — renders tool calls via MCP protocol
+- **Lazy loading** — large sessions load incrementally for fast startup
 
 ## Install
 
@@ -39,9 +48,14 @@ cctail path/to/session.jsonl
 
 # Dump a session to stdout (for debugging)
 cctail --dump path/to/session.jsonl
+
+# Show version
+cctail --version
 ```
 
 ## Keybindings
+
+### Navigation
 
 | Key | Action |
 |-----|--------|
@@ -49,10 +63,40 @@ cctail --dump path/to/session.jsonl
 | `k` / `↑` | Scroll up (disables follow mode) |
 | `g` | Go to top |
 | `G` | Go to bottom (re-enables follow mode) |
-| `f` | Toggle follow mode |
-| `s` | Switch session |
+| `J` | Focus next block |
+| `K` | Focus previous block |
+| `o` | Toggle text cursor mode inside expanded blocks |
+| `O` | Toggle full expand on focused tool |
+| `C` | Collapse all tools |
+
+### Sessions
+
+| Key | Action |
+|-----|--------|
+| `s` | Open session picker |
+| `S` | Open split view with another session |
+| `Tab` | Switch pane in split view |
+| `[` / `]` | Navigate to previous / next session |
+
+### Search & Filter
+
+| Key | Action |
+|-----|--------|
+| `/` | Start search (supports `tool:`, `error:` prefixes) |
+| `n` / `N` | Next / previous search match |
+| `1`–`5` | Filter: All, User, Assistant, Tools, Errors |
+
+### Selection & Other
+
+| Key | Action |
+|-----|--------|
+| `v` | Character-wise visual selection |
+| `V` | Line-wise visual selection |
+| `Ctrl+V` | Block-wise visual selection |
+| `y` | Copy focused block or visual selection |
+| `i` | Toggle statistics overlay |
+| `Click` | Expand / collapse tool call |
 | `q` / `Ctrl+C` | Quit |
-| Click | Expand / collapse tool call |
 
 ## Environment Variables
 
