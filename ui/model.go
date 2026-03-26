@@ -1216,21 +1216,56 @@ func (m *Model) renderMessageBlocks(msg session.Message) (content string, lineMa
 			expanded := m.expandedTools[b.ID]
 			fullExpand := m.fullExpandTools[b.ID]
 
-			// For Agent with SubSession, use render.Message for recursive rendering (skip cache).
+			// For Agent with SubSession, render header + sub-session blocks separately
+			// so each sub-session block gets its own ID in lineMap.
 			if b.Name == "Agent" && b.SubSession != nil && expanded {
-				opts := render.Options{
-					Width:         m.width - 1,
+				// Render Agent header line only.
+				header := render.ToolLine(b, m.width-1, m.cfg.SessionInfo.RootDir()) + "\n"
+				if b.ID == m.focusedID {
+					bulletColor := lipgloss.Color("114")
+					if b.Result != nil && b.Result.IsError {
+						bulletColor = "174"
+					}
+					s := lipgloss.NewStyle().Foreground(bulletColor)
+					lastFocusStyle = &s
+					header = m.applyFocusBorder(header, s)
+				} else {
+					header = padLines(header, m.width)
+				}
+				add(header, b.ID)
+
+				// Render each sub-session message with its own lineMap IDs.
+				childOpts := render.Options{
+					Width:         m.width - 1 - render.IndentWidth,
 					ExpandedTools: m.expandedTools,
 					RootDir:       m.cfg.SessionInfo.RootDir(),
-					Depth:         0,
+					Depth:         1,
 				}
-				rendered = render.Message(
-					session.Message{UUID: msg.UUID, Role: msg.Role, Blocks: []session.Block{b}},
-					opts,
-				)
-				if !strings.HasSuffix(rendered, "\n") {
-					rendered += "\n"
+				for _, childMsg := range b.SubSession.Messages {
+					for childBI, childBlock := range childMsg.Blocks {
+						var childID string
+						switch cb := childBlock.(type) {
+						case session.TextBlock:
+							childID = fmt.Sprintf("sub:%s:%s-%d", b.SubSession.ShortID, childMsg.UUID, childBI)
+						case session.ToolCall:
+							childID = fmt.Sprintf("sub:%s:%s", b.SubSession.ShortID, cb.ID)
+						case session.SkillBlock:
+							childID = fmt.Sprintf("sub:%s:%s", b.SubSession.ShortID, cb.ID)
+						default:
+							childID = b.ID // fallback
+						}
+						childRendered := render.Message(
+							session.Message{UUID: childMsg.UUID, Role: childMsg.Role, Blocks: []session.Block{childBlock}},
+							childOpts,
+						)
+						if childRendered != "" {
+							indented := render.IndentBlock(childRendered, 1)
+							indented = padLines(indented, m.width)
+							add(indented, childID)
+						}
+					}
 				}
+				continue // skip the normal focus/add below
 			} else {
 				cacheKey := toolCacheKey(b, expanded, fullExpand, m.width)
 				if cached, ok := m.toolRenderCache[cacheKey]; ok {

@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yuyamada/cctail/render"
@@ -70,7 +72,51 @@ func dump(sessionPath string) error {
 	if err != nil {
 		return fmt.Errorf("parse: %w", err)
 	}
-	opts := render.Options{Width: 120}
+
+	// Build sub-agent index and attach SubSessions to Agent ToolCalls.
+	idx, _ := session.BuildSubAgentIndex(sessionPath)
+	if len(idx) > 0 {
+		for mi := range messages {
+			for bi := range messages[mi].Blocks {
+				tc, ok := messages[mi].Blocks[bi].(session.ToolCall)
+				if !ok || tc.Name != "Agent" {
+					continue
+				}
+				if path, found := idx[tc.ID]; found {
+					msgs, err := session.ParseAllFromPath(path)
+					if err != nil {
+						continue
+					}
+					meta := session.ReadSubAgentMeta(path)
+					stem := strings.TrimPrefix(strings.TrimSuffix(filepath.Base(path), ".jsonl"), "agent-")
+					shortID := stem
+					if len(shortID) > 7 {
+						shortID = shortID[:7]
+					}
+					tc.SubSession = &session.SubSession{
+						Path:        path,
+						ShortID:     shortID,
+						AgentType:   meta.AgentType,
+						Description: meta.Description,
+						Messages:    msgs,
+					}
+					messages[mi].Blocks[bi] = tc
+				}
+			}
+		}
+	}
+
+	expanded := make(map[string]bool)
+	// Auto-expand Agent blocks that have sub-sessions.
+	for _, msg := range messages {
+		for _, block := range msg.Blocks {
+			if tc, ok := block.(session.ToolCall); ok && tc.SubSession != nil {
+				expanded[tc.ID] = true
+			}
+		}
+	}
+
+	opts := render.Options{Width: 120, ExpandedTools: expanded}
 	for _, msg := range messages {
 		fmt.Print(render.Message(msg, opts))
 		fmt.Println("---")

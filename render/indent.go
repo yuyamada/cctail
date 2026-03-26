@@ -6,7 +6,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const indentWidth = 2 // "│ " = 2 visual chars per depth level
+// IndentWidth is the visual width of one depth level of "│ " border.
+const IndentWidth = 2
 
 var styleIndentBorder = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 

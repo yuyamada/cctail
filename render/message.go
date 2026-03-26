@@ -530,12 +530,13 @@ func Message(msg session.Message, opts Options) string {
 				break // SkillBlock in the user message already represents this
 			}
 			if opts.ExpandedTools[b.ID] {
-				sb.WriteString(ToolExpanded(b, opts.Width, opts.RootDir, 0))
-				sb.WriteString("\n")
-				// Render sub-agent session inline when expanded
 				if b.Name == "Agent" && b.SubSession != nil {
+					// Agent with sub-session: show header only (no result),
+					// then render sub-session content inline with border.
+					sb.WriteString(ToolLine(b, opts.Width, opts.RootDir))
+					sb.WriteString("\n")
 					childOpts := Options{
-						Width:         opts.Width - indentWidth,
+						Width:         opts.Width - IndentWidth,
 						ExpandedTools: opts.ExpandedTools,
 						RootDir:       opts.RootDir,
 						Depth:         opts.Depth + 1,
@@ -546,6 +547,9 @@ func Message(msg session.Message, opts Options) string {
 							sb.WriteString(IndentBlock(childRendered, opts.Depth+1))
 						}
 					}
+				} else {
+					sb.WriteString(ToolExpanded(b, opts.Width, opts.RootDir, 0))
+					sb.WriteString("\n")
 				}
 			} else {
 				sb.WriteString(ToolCollapsedPreview(b, opts.Width, opts.RootDir))
