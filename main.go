@@ -184,7 +184,7 @@ func run(sessionPath string, showPicker bool) (done bool, nextPath string, err e
 					p.Send(ui.ToolResultMsg{UpdatedToolCall: *tc})
 				}
 			} else {
-				p.Send(ui.NewLineMsg{Message: msg})
+				p.Send(ui.NewLineMsg{Message: msg, IsContinuation: parser.IsContinuation()})
 			}
 		}
 	}()

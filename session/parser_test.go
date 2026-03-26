@@ -205,6 +205,46 @@ func TestParseUsage(t *testing.T) {
 	}
 }
 
+func TestParseContinuation(t *testing.T) {
+	f, err := os.Open("testdata/with_continuation.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	msgs, _, err := session.ParseAll(f)
+	if err != nil {
+		t.Fatalf("ParseAll error: %v", err)
+	}
+
+	// u1, (a1+a2 merged), a3 = 3 messages
+	if len(msgs) != 3 {
+		t.Fatalf("want 3 messages (a1+a2 merged), got %d", len(msgs))
+	}
+
+	// Merged assistant should have 2 blocks: text + tool_use.
+	merged := msgs[1]
+	if len(merged.Blocks) != 2 {
+		t.Fatalf("merged message should have 2 blocks, got %d", len(merged.Blocks))
+	}
+	if _, ok := merged.Blocks[0].(session.TextBlock); !ok {
+		t.Errorf("first block should be TextBlock, got %T", merged.Blocks[0])
+	}
+	if tc, ok := merged.Blocks[1].(session.ToolCall); !ok || tc.Name != "Bash" {
+		t.Errorf("second block should be ToolCall(Bash), got %T", merged.Blocks[1])
+	}
+
+	// Usage is last-entry-wins (output_tokens is cumulative).
+	if merged.Usage.OutputTokens != 50 {
+		t.Errorf("merged output tokens: want 50 (last entry), got %d", merged.Usage.OutputTokens)
+	}
+
+	// Third message (a3) is a new turn — not merged.
+	if msgs[2].Usage.OutputTokens != 20 {
+		t.Errorf("msg[2] output tokens: want 20, got %d", msgs[2].Usage.OutputTokens)
+	}
+}
+
 func TestParseMalformedLine(t *testing.T) {
 	f, err := os.Open("testdata/with_malformed.jsonl")
 	if err != nil {

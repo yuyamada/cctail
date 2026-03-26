@@ -8,7 +8,10 @@ import (
 )
 
 // SplitNewLineMsg delivers a new message from the split-pane watcher.
-type SplitNewLineMsg struct{ Message session.Message }
+type SplitNewLineMsg struct {
+	Message        session.Message
+	IsContinuation bool
+}
 
 // SplitToolResultMsg delivers a completed ToolCall from the split-pane watcher.
 type SplitToolResultMsg struct{ UpdatedToolCall session.ToolCall }
@@ -79,7 +82,7 @@ func waitForSplitLine(lines <-chan []byte, statusCh <-chan string, parser *sessi
 				}
 				return waitForSplitLine(lines, statusCh, parser)()
 			}
-			return SplitNewLineMsg{Message: msg}
+			return SplitNewLineMsg{Message: msg, IsContinuation: parser.IsContinuation()}
 		case status, ok := <-statusCh:
 			if !ok {
 				return nil

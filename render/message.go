@@ -430,6 +430,27 @@ func AssistantText(text string, width int) string {
 	return sb.String()
 }
 
+// TokenUsageLine renders a dim token usage summary for an assistant turn.
+// "in:" shows the full context size (input + cache_read + cache_creation)
+// because Claude Code uses prompt caching for nearly all input.
+// Returns "" when both counts are zero.
+func TokenUsageLine(u session.Usage) string {
+	ctx := u.ContextTokens()
+	if ctx == 0 && u.OutputTokens == 0 {
+		return ""
+	}
+	text := fmt.Sprintf("  in:%s out:%s", fmtK(ctx), fmtK(u.OutputTokens))
+	return styleDim.Render(text)
+}
+
+// fmtK formats a number compactly: 1234 → "1.2k", 500 → "500".
+func fmtK(n int) string {
+	if n >= 1000 {
+		return fmt.Sprintf("%.1fk", float64(n)/1000)
+	}
+	return fmt.Sprintf("%d", n)
+}
+
 // InterruptLine renders an interrupt notice as a single ⎿ Interrupted line.
 func InterruptLine(ib session.InterruptBlock) string {
 	return "  " + styleDim.Render("⎿") + "  " + styleDim.Render("Interrupted")

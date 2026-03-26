@@ -62,6 +62,13 @@ type Usage struct {
 // Total returns the sum of input and output tokens.
 func (u Usage) Total() int { return u.InputTokens + u.OutputTokens }
 
+// ContextTokens returns the total input context size including cached tokens.
+// Claude Code uses prompt caching, so most input goes through cache.
+// The actual context size is input_tokens + cache_read + cache_creation.
+func (u Usage) ContextTokens() int {
+	return u.InputTokens + u.CacheReadTokens + u.CacheCreationTokens
+}
+
 // Message is the top-level unit displayed in the viewport.
 type Message struct {
 	UUID      string
